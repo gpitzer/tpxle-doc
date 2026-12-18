@@ -22,32 +22,35 @@ U8G2_FOR_ADAFRUIT_GFX u8g2;
 
 // ---------- Kachel-Definition ----------
 enum TileType { T_VALUE, T_BOOL, T_PERCENT };
+enum Icon { I_TEMP, I_DROP, I_SUN, I_BAT, I_BOLT, I_DOOR, I_HEAT };
 struct Tile {
   const char* id;      // ioBroker-Objekt-ID
   const char* label;   // Beschriftung
   const char* unit;    // Einheit (UTF-8)
   uint8_t     decimals;
   TileType    type;
+  Icon        icon;
 };
 
 // >>> Hier deine Datenpunkte eintragen (max. 8 Kacheln) <<<
 const Tile TILES[] = {
-  {"hm-rpc.0.ABC1234567.1.TEMPERATURE", "Wohnzimmer",   "°C",  1, T_VALUE},
-  {"hm-rpc.0.ABC1234568.1.TEMPERATURE", "Aussen",       "°C",  1, T_VALUE},
-  {"hm-rpc.0.ABC1234567.1.HUMIDITY",    "Luftfeuchte",  "%",   0, T_VALUE},
-  {"javascript.0.pv.leistung",          "PV Leistung",  "W",   0, T_VALUE},
-  {"javascript.0.pv.batterie_soc",      "Batterie",     "%",   0, T_PERCENT},
-  {"javascript.0.haus.verbrauch",       "Verbrauch",    "W",   0, T_VALUE},
-  {"hm-rpc.0.XYZ9876543.1.STATE",       "Haustuer",     "",    0, T_BOOL},
-  {"javascript.0.heizung.vorlauf",      "Vorlauf",      "°C",  1, T_VALUE},
+  {"hm-rpc.0.ABC1234567.1.TEMPERATURE", "Wohnzimmer",   "°C",  1, T_VALUE, I_TEMP},
+  {"hm-rpc.0.ABC1234568.1.TEMPERATURE", "Aussen",       "°C",  1, T_VALUE, I_TEMP},
+  {"hm-rpc.0.ABC1234567.1.HUMIDITY",    "Luftfeuchte",  "%",   0, T_VALUE, I_DROP},
+  {"javascript.0.pv.leistung",          "PV Leistung",  "W",   0, T_VALUE, I_SUN},
+  {"javascript.0.pv.batterie_soc",      "Batterie",     "%",   0, T_PERCENT, I_BAT},
+  {"javascript.0.haus.verbrauch",       "Verbrauch",    "W",   0, T_VALUE, I_BOLT},
+  {"hm-rpc.0.XYZ9876543.1.STATE",       "Haustuer",     "",    0, T_BOOL, I_DOOR},
+  {"javascript.0.heizung.vorlauf",      "Vorlauf",      "°C",  1, T_VALUE, I_HEAT},
 };
 const int N_TILES = sizeof(TILES) / sizeof(TILES[0]);
 String values[8];
 bool   valid[8];
+long   ageMin[8];   // Alter des Wertes in Minuten (-1 = unbekannt)
 
 // ---------- Layout ----------
 const int W = 800, H = 480;
-const int HEAD_H = 52, FOOT_H = 30, GAP = 8;
+const int HEAD_H = 60, FOOT_H = 30, GAP = 8;
 const int COLS = 4, ROWS = 2;
 const int TILE_W = (W - GAP * (COLS + 1)) / COLS;
 const int TILE_H = (H - HEAD_H - FOOT_H - GAP * (ROWS + 1)) / ROWS;
@@ -86,11 +89,14 @@ bool fetchData() {
   if (err) { Serial.println(err.c_str()); return false; }
 
   for (int i = 0; i < N_TILES; i++) {
-    valid[i] = false; values[i] = "--";
+    valid[i] = false; values[i] = "--"; ageMin[i] = -1;
     for (JsonObjectConst o : doc.as<JsonArrayConst>()) {
       if (strcmp(o["id"] | "", TILES[i].id) == 0) {
         values[i] = formatValue(TILES[i], o["val"]);
         valid[i] = !o["val"].isNull();
+        double ts = o["ts"] | 0.0;   // ms seit 1970 (letzte Aenderung/Aktualisierung)
+        time_t now = time(nullptr);
+        ageMin[i] = (ts > 0 && now > 100000) ? (long)((now - (time_t)(ts / 1000.0)) / 60) : -1;
         break;
       }
     }
@@ -99,10 +105,36 @@ bool fetchData() {
 }
 
 // ---------- Zeichnen ----------
-void centerText(const String& s, int cx, int y) {
-  int w = u8g2.getUTF8Width(s.c_str());
-  u8g2.setCursor(cx - w / 2, y);
-  u8g2.print(s);
+void drawIcon(Icon ic, int x, int y, uint16_t c) {
+  switch (ic) {
+    case I_TEMP:
+      display.drawRoundRect(x + 11, y + 1, 10, 22, 5, c);
+      display.drawRoundRect(x + 12, y + 2, 8, 20, 4, c);
+      display.fillCircle(x + 16, y + 25, 6, c);
+      display.fillRect(x + 14, y + 9, 4, 15, c); break;
+    case I_DROP:
+      display.fillCircle(x + 16, y + 20, 10, c);
+      display.fillTriangle(x + 16, y + 1, x + 6, y + 17, x + 26, y + 17, c); break;
+    case I_SUN:
+      display.fillCircle(x + 16, y + 16, 7, c);
+      for (int a = 0; a < 8; a++) {
+        float r = a * PI / 4;
+        display.drawLine(x + 16 + 10 * cos(r), y + 16 + 10 * sin(r), x + 16 + 15 * cos(r), y + 16 + 15 * sin(r), c);
+        display.drawLine(x + 17 + 10 * cos(r), y + 16 + 10 * sin(r), x + 17 + 15 * cos(r), y + 16 + 15 * sin(r), c);
+      } break;
+    case I_BAT:
+      display.drawRect(x + 1, y + 8, 27, 16, c); display.drawRect(x + 2, y + 9, 25, 14, c);
+      display.fillRect(x + 28, y + 13, 3, 6, c); display.fillRect(x + 5, y + 12, 16, 8, c); break;
+    case I_BOLT:
+      display.fillTriangle(x + 19, y + 0, x + 6, y + 18, x + 16, y + 18, c);
+      display.fillTriangle(x + 13, y + 31, x + 26, y + 13, x + 16, y + 13, c); break;
+    case I_DOOR:
+      display.drawRect(x + 7, y + 1, 18, 30, c); display.drawRect(x + 8, y + 2, 16, 28, c);
+      display.fillCircle(x + 20, y + 17, 2, c); break;
+    case I_HEAT:
+      for (int i = 0; i < 4; i++) display.fillRoundRect(x + 3 + i * 7, y + 4, 5, 24, 2, c);
+      display.fillRect(x + 1, y + 28, 30, 3, c); break;
+  }
 }
 
 void drawTile(int idx) {
@@ -110,32 +142,50 @@ void drawTile(int idx) {
   int x = GAP + col * (TILE_W + GAP);
   int y = HEAD_H + GAP + row * (TILE_H + GAP);
   const Tile& t = TILES[idx];
-  int cx = x + TILE_W / 2;
 
-  display.drawRoundRect(x, y, TILE_W, TILE_H, 8, GxEPD_BLACK);
-  display.drawRoundRect(x + 1, y + 1, TILE_W - 2, TILE_H - 2, 7, GxEPD_BLACK);
+  // VIS-Logik: aktiver Schalter = invertierte Kachel
+  bool active = (t.type == T_BOOL && values[idx] == "AN");
+  uint16_t fg = active ? GxEPD_WHITE : GxEPD_BLACK;
+  uint16_t bg = active ? GxEPD_BLACK : GxEPD_WHITE;
 
-  // Titel
+  if (active) display.fillRoundRect(x, y, TILE_W, TILE_H, 10, GxEPD_BLACK);
+  else        display.drawRoundRect(x, y, TILE_W, TILE_H, 10, GxEPD_BLACK);
+  display.drawRoundRect(x + 1, y + 1, TILE_W - 2, TILE_H - 2, 9, GxEPD_BLACK);
+
+  u8g2.setForegroundColor(fg); u8g2.setBackgroundColor(bg);
+
+  // Icon links oben, Beschriftung rechts daneben
+  drawIcon(t.icon, x + 14, y + 12, fg);
   u8g2.setFont(u8g2_font_helvB14_tf);
-  centerText(t.label, cx, y + 28);
-  display.drawFastHLine(x + 12, y + 38, TILE_W - 24, GxEPD_BLACK);
+  u8g2.setCursor(x + 54, y + 34); u8g2.print(t.label);
+  display.drawFastHLine(x + 12, y + 52, TILE_W - 24, fg);
 
-  // Wert
+  // Wert gross, linksbuendig, Einheit dahinter
   u8g2.setFont(u8g2_font_logisoso38_tr);
-  centerText(values[idx], cx, y + TILE_H / 2 + 22);
+  u8g2.setCursor(x + 14, y + 112); u8g2.print(values[idx]);
+  int vw = u8g2.getUTF8Width(values[idx].c_str());
+  if (t.unit[0]) {
+    u8g2.setFont(u8g2_font_helvB18_tf);
+    u8g2.setCursor(x + 14 + vw + 6, y + 112); u8g2.print(t.unit);
+  }
 
-  // Einheit / Balken
+  // Fortschrittsbalken (Batterie)
   if (t.type == T_PERCENT) {
     int pct = constrain(values[idx].toInt(), 0, 100);
-    int bx = x + 16, bw = TILE_W - 32, by = y + TILE_H - 34, bh = 16;
-    display.drawRect(bx, by, bw, bh, GxEPD_BLACK);
-    display.fillRect(bx + 2, by + 2, (bw - 4) * pct / 100, bh - 4, GxEPD_BLACK);
-    u8g2.setFont(u8g2_font_helvB14_tf);
-    centerText("%", cx + u8g2.getUTF8Width(values[idx].c_str()) / 2 + 22, y + TILE_H / 2 + 22);
-  } else if (t.unit[0]) {
-    u8g2.setFont(u8g2_font_helvB18_tf);
-    centerText(t.unit, cx, y + TILE_H - 14);
+    int bx = x + 14, bw = TILE_W - 28, by = y + 126, bh = 14;
+    display.drawRoundRect(bx, by, bw, bh, 4, fg);
+    display.fillRoundRect(bx + 2, by + 2, max(0, (bw - 4) * pct / 100), bh - 4, 2, fg);
   }
+
+  // "vor x min" wie der Zeitstempel in der VIS
+  u8g2.setFont(u8g2_font_helvR10_tf);
+  char buf[24];
+  if (ageMin[idx] < 0) strcpy(buf, "");
+  else if (ageMin[idx] < 1) strcpy(buf, "gerade eben");
+  else if (ageMin[idx] < 60) snprintf(buf, sizeof(buf), "vor %ld min", ageMin[idx]);
+  else if (ageMin[idx] < 1440) snprintf(buf, sizeof(buf), "vor %ld h", ageMin[idx] / 60);
+  else snprintf(buf, sizeof(buf), "vor %ld d", ageMin[idx] / 1440);
+  u8g2.setCursor(x + 14, y + TILE_H - 12); u8g2.print(buf);
 }
 
 void drawScreen(bool ok) {
@@ -151,24 +201,23 @@ void drawScreen(bool ok) {
     u8g2.setFontMode(1);
     u8g2.setFontDirection(0);
 
-    // Kopfzeile invertiert
+    // Kopfzeile invertiert: grosse Uhr links, Datum rechts
     display.fillRect(0, 0, W, HEAD_H, GxEPD_BLACK);
-    u8g2.setForegroundColor(GxEPD_WHITE);
-    u8g2.setBackgroundColor(GxEPD_BLACK);
-    u8g2.setFont(u8g2_font_helvB24_tf);
-    u8g2.setCursor(16, 36); u8g2.print("Zuhause");
+    u8g2.setForegroundColor(GxEPD_WHITE); u8g2.setBackgroundColor(GxEPD_BLACK);
     if (haveTime) {
-      snprintf(buf, sizeof(buf), "%s, %d. %s  %02d:%02d", WOCHENTAG[ti.tm_wday], ti.tm_mday, MONAT[ti.tm_mon], ti.tm_hour, ti.tm_min);
+      snprintf(buf, sizeof(buf), "%02d:%02d", ti.tm_hour, ti.tm_min);
+      u8g2.setFont(u8g2_font_logisoso38_tr);
+      u8g2.setCursor(16, 50); u8g2.print(buf);
+      snprintf(buf, sizeof(buf), "%s, %d. %s %d", WOCHENTAG[ti.tm_wday], ti.tm_mday, MONAT[ti.tm_mon], ti.tm_year + 1900);
+      u8g2.setFont(u8g2_font_helvB18_tf);
       int w = u8g2.getUTF8Width(buf);
-      u8g2.setCursor(W - w - 16, 36); u8g2.print(buf);
+      u8g2.setCursor(W - w - 16, 40); u8g2.print(buf);
     }
 
-    // Kacheln
-    u8g2.setForegroundColor(GxEPD_BLACK);
-    u8g2.setBackgroundColor(GxEPD_WHITE);
     for (int i = 0; i < N_TILES && i < COLS * ROWS; i++) drawTile(i);
 
     // Fusszeile
+    u8g2.setForegroundColor(GxEPD_BLACK); u8g2.setBackgroundColor(GxEPD_WHITE);
     u8g2.setFont(u8g2_font_helvR12_tf);
     snprintf(buf, sizeof(buf), "%s  |  WLAN %d dBm  |  Update alle %d min",
              ok ? "ioBroker OK" : "ioBroker NICHT erreichbar", WiFi.RSSI(), SLEEP_MIN);
@@ -190,9 +239,10 @@ void setup() {
   bool ok = false;
   if (WiFi.status() == WL_CONNECTED) {
     configTzTime(TZ_INFO, NTP_SERVER);
+    struct tm tmp; getLocalTime(&tmp, 5000);   // auf NTP warten (fuer "vor x min")
     ok = fetchData();
   }
-  if (!ok) for (int i = 0; i < N_TILES; i++) values[i] = "--";
+  if (!ok) for (int i = 0; i < N_TILES; i++) { values[i] = "--"; ageMin[i] = -1; }
 
   drawScreen(ok);
   display.hibernate();
