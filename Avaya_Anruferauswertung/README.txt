@@ -1,10 +1,12 @@
 AVAYA / IP OFFICE – ANRUFAUSWERTUNG
 
 Start:
-1. Ordner auf den Auswerte-PC kopieren.
-2. Start.bat doppelklicken.
-3. SQL-Kennwort für AVAYA_SERVICE eingeben.
-4. Die Auswertung wird geladen.
+1. ZIP entpacken (vorher ggf. Rechtsklick > Eigenschaften > "Zulassen") und den Ordner dauerhaft ablegen.
+2. Verknuepfung_erstellen.bat doppelklicken: legt auf dem Desktop die Verknüpfung
+   "Avaya Anrufauswertung" mit Telefonhörer-Icon an.
+3. Verknüpfung (oder Start.bat) doppelklicken. Es bleibt kein Konsolenfenster offen.
+4. Beim ersten Start Benutzer/Kennwort eingeben; "Kennwort speichern" ist vorausgewählt.
+   Mit der Schaltfläche "Anmeldung …" lassen sich die Zugangsdaten jederzeit ändern.
 
 Ansichten (Auswahlfeld "Ansicht"):
 - Einzelanrufe (Zeit, Richtung, Anrufer, angerufene Nummer, Dauer, Call-ID)
@@ -41,7 +43,10 @@ Voraussetzungen:
 - Netzwerkzugriff auf den SQL Server (TCP 1433 in der Windows-Firewall freigeben)
 
 Sicherheit:
-Das Kennwort wird bei jedem Start abgefragt und nicht gespeichert.
+Das Kennwort wird auf Wunsch verschlüsselt (Windows-DPAPI) unter
+%APPDATA%\AvayaAnruferauswertung\login.xml gespeichert. Nur derselbe Windows-Benutzer
+auf demselben PC kann die Datei entschlüsseln. Zum Löschen die Datei entfernen oder
+unter "Anmeldung …" das Häkchen entfernen und neu anmelden.
 Das Tool führt nur lesende Abfragen aus. Alle Filterwerte werden als SQL-Parameter übergeben.
 
 Hinweis:

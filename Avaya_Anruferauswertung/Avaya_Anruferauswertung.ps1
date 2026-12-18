@@ -1,9 +1,12 @@
 ﻿# Avaya / IP Office SMDR - Anrufauswertung (Windows GUI)
 # Benoetigt Windows PowerShell 4.0+ und .NET Framework 4.x.
-# SQL-Zugangsdaten werden beim Start abgefragt und nicht gespeichert.
+# SQL-Zugangsdaten werden bei Wunsch verschluesselt (Windows-DPAPI) im Benutzerprofil gespeichert.
 # Es werden ausschliesslich SELECT-Abfragen auf dbo.AvayaCalls ausgefuehrt.
 
-trap { Write-Host ('FEHLER: ' + $_) -ForegroundColor Red; [void](Read-Host 'Enter zum Beenden'); break }
+trap {
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show(('FEHLER: ' + $_), 'Avaya Anrufauswertung', 'OK', 'Error') } catch { }
+    break
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -15,16 +18,17 @@ $server   = '192.168.11.16,1433'
 $database = 'Hotline'
 $sqlUser  = 'AVAYA_SERVICE'
 
-Write-Host 'Avaya Anrufauswertung wird gestartet ...'
+$iconPath = Join-Path $PSScriptRoot 'Telefon.ico'
 
 function Show-Login([string]$user, [string]$info) {
     $f = New-Object System.Windows.Forms.Form
     $f.Text = 'SQL-Anmeldung'
-    $f.Size = New-Object System.Drawing.Size(380, 220)
+    $f.Size = New-Object System.Drawing.Size(380, 250)
     $f.StartPosition = 'CenterScreen'
     $f.FormBorderStyle = 'FixedDialog'
     $f.MaximizeBox = $false; $f.MinimizeBox = $false
     $f.TopMost = $true
+    if (Test-Path $iconPath) { $f.Icon = New-Object System.Drawing.Icon($iconPath) }
     $l0 = New-Object System.Windows.Forms.Label
     $l0.Text = $info; $l0.Location = New-Object System.Drawing.Point(15, 12); $l0.Size = New-Object System.Drawing.Size(340, 20)
     $l1 = New-Object System.Windows.Forms.Label
@@ -35,24 +39,62 @@ function Show-Login([string]$user, [string]$info) {
     $l2.Text = 'Kennwort:'; $l2.Location = New-Object System.Drawing.Point(15, 85); $l2.AutoSize = $true
     $tp = New-Object System.Windows.Forms.TextBox
     $tp.UseSystemPasswordChar = $true; $tp.Location = New-Object System.Drawing.Point(100, 81); $tp.Width = 240
+    $cb = New-Object System.Windows.Forms.CheckBox
+    $cb.Text = 'Kennwort auf diesem PC speichern (verschlüsselt)'; $cb.Checked = $true
+    $cb.Location = New-Object System.Drawing.Point(18, 112); $cb.Size = New-Object System.Drawing.Size(340, 22)
     $ok = New-Object System.Windows.Forms.Button
-    $ok.Text = 'Anmelden'; $ok.Location = New-Object System.Drawing.Point(160, 130); $ok.Size = New-Object System.Drawing.Size(90, 28)
+    $ok.Text = 'Anmelden'; $ok.Location = New-Object System.Drawing.Point(160, 160); $ok.Size = New-Object System.Drawing.Size(90, 28)
     $ok.DialogResult = 'OK'
     $ca = New-Object System.Windows.Forms.Button
-    $ca.Text = 'Abbrechen'; $ca.Location = New-Object System.Drawing.Point(260, 130); $ca.Size = New-Object System.Drawing.Size(90, 28)
+    $ca.Text = 'Abbrechen'; $ca.Location = New-Object System.Drawing.Point(260, 160); $ca.Size = New-Object System.Drawing.Size(90, 28)
     $ca.DialogResult = 'Cancel'
     $f.AcceptButton = $ok; $f.CancelButton = $ca
-    $f.Controls.AddRange(@($l0, $l1, $tu, $l2, $tp, $ok, $ca))
+    $f.Controls.AddRange(@($l0, $l1, $tu, $l2, $tp, $cb, $ok, $ca))
     $f.Add_Shown({ $f.Activate(); $tp.Focus() })
     if ($f.ShowDialog() -ne 'OK') { return $null }
-    return @{ User = $tu.Text; Password = $tp.Text }
+    return @{ User = $tu.Text; Password = $tp.Text; Save = $cb.Checked }
 }
 
-$login = Show-Login $sqlUser "SQL-Anmeldung für $server / $database"
-if ($null -eq $login) { exit }
+# Gespeicherte Anmeldung: Windows-DPAPI (nur dieser Windows-Benutzer auf diesem PC kann sie entschlüsseln)
+$loginFile = Join-Path $env:APPDATA 'AvayaAnruferauswertung\login.xml'
 
-$connectionString = "Server=$server;Database=$database;User ID=$($login.User);Password=$($login.Password);Encrypt=False;TrustServerCertificate=True;Application Name=Avaya Anrufauswertung;"
-$login = $null
+function Set-Login([string]$user, [string]$pw) {
+    $script:connectionString = "Server=$server;Database=$database;User ID=$user;Password=$pw;Encrypt=False;TrustServerCertificate=True;Application Name=Avaya Anrufauswertung;"
+}
+
+function Get-SavedLogin {
+    if (Test-Path $loginFile) {
+        try {
+            $c = Import-Clixml $loginFile
+            return @{ User = $c.UserName; Password = $c.GetNetworkCredential().Password }
+        }
+        catch { }
+    }
+    return $null
+}
+
+function Request-Login {
+    $saved = Get-SavedLogin
+    $u = $sqlUser
+    if ($saved) { $u = $saved.User }
+    $l = Show-Login $u "SQL-Anmeldung für $server / $database"
+    if ($null -eq $l) { return $false }
+    Set-Login $l.User $l.Password
+    if ($l.Save) {
+        $dir = Split-Path $loginFile
+        if (-not (Test-Path $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+        $sec = ConvertTo-SecureString $l.Password -AsPlainText -Force
+        (New-Object System.Management.Automation.PSCredential($l.User, $sec)) | Export-Clixml $loginFile
+    }
+    else {
+        Remove-Item $loginFile -ErrorAction SilentlyContinue
+    }
+    return $true
+}
+
+$saved = Get-SavedLogin
+if ($saved) { Set-Login $saved.User $saved.Password; $saved = $null }
+elseif (-not (Request-Login)) { exit }
 
 $script:table = $null
 
@@ -99,6 +141,7 @@ $form.Text = 'Avaya / IP Office – Anrufauswertung'
 $form.Size = New-Object System.Drawing.Size(1200, 760)
 $form.MinimumSize = New-Object System.Drawing.Size(1000, 560)
 $form.StartPosition = 'CenterScreen'
+if (Test-Path $iconPath) { $form.Icon = New-Object System.Drawing.Icon($iconPath) }
 
 # --- Zeile 1: Zeitraum, Richtung, Dauer
 [void](New-Lbl 'Von:' 15 18)
@@ -219,6 +262,12 @@ $chkAuto.Text = 'Auto-Aktualisierung (30 s)'
 $chkAuto.Location = New-Object System.Drawing.Point(850, 85)
 $chkAuto.AutoSize = $true
 $form.Controls.Add($chkAuto)
+
+$btnLogin = New-Object System.Windows.Forms.Button
+$btnLogin.Text = 'Anmeldung …'
+$btnLogin.Location = New-Object System.Drawing.Point(1030, 83)
+$btnLogin.Size = New-Object System.Drawing.Size(100, 26)
+$form.Controls.Add($btnLogin)
 
 # --- Tabelle
 $grid = New-Object System.Windows.Forms.DataGridView
@@ -441,7 +490,9 @@ ORDER BY DATEPART(hour, CallDate);
     }
     catch {
         $status.Text = 'Fehler beim Laden.'
-        [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'SQL-Fehler', 'OK', 'Error') | Out-Null
+        $msg = $_.Exception.Message
+        if ($msg -match 'Anmeldung fehlgeschlagen|Login failed') { $msg += "`n`nTipp: Über die Schaltfläche 'Anmeldung …' Benutzer/Kennwort neu eingeben." }
+        [System.Windows.Forms.MessageBox]::Show($msg, 'SQL-Fehler', 'OK', 'Error') | Out-Null
     }
     finally {
         if ($connection.State -ne 'Closed') { $connection.Close() }
@@ -499,6 +550,7 @@ $btnCopy.Add_Click({
 
 # ------------------------------------------------------------------ Ereignisse
 $btnRefresh.Add_Click({ Load-Calls })
+$btnLogin.Add_Click({ if (Request-Login) { Load-Calls } })
 
 $btnReset.Add_Click({
     $dtFrom.Value = (Get-Date).Date.AddDays(-30)
