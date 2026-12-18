@@ -21,9 +21,64 @@ Add-Type -AssemblyName System.Data
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-$server   = '192.168.11.16,1433'
-$database = 'Hotline'
-$sqlUser  = 'AVAYA_SERVICE'
+# ------------------------------------------------------------------ Einstellungen (Einstellungen.ini neben dem Skript)
+$iniPath = Join-Path $PSScriptRoot 'Einstellungen.ini'
+$defaultIni = @'
+; Einstellungen für die Avaya Anrufauswertung
+; Zeilen mit ; am Anfang sind Kommentare. Änderungen wirken beim nächsten Start.
+
+[Verbindung]
+Server=192.168.11.16,1433
+Datenbank=Hotline
+Benutzer=AVAYA_SERVICE
+
+[Anzeige]
+; Standard-Zeitraum in Tagen (30 = die letzten 30 Tage bis heute)
+StandardZeitraumTage=30
+; Detail, Anrufer, Angerufene, Tag oder Stunde
+StandardAnsicht=Anrufer
+; 1000, 5000, 20000 oder 100000
+MaxZeilen=5000
+; Intervall der Auto-Aktualisierung in Sekunden
+AutoAktualisierungSekunden=30
+'@
+
+if (-not (Test-Path $iniPath)) {
+    try { [System.IO.File]::WriteAllText($iniPath, $defaultIni.Replace("`r`n", "`n").Replace("`n", "`r`n"), (New-Object System.Text.UTF8Encoding($true))) } catch { }
+}
+
+$ini = @{}
+if (Test-Path $iniPath) {
+    foreach ($line in (Get-Content $iniPath -Encoding UTF8)) {
+        $t = $line.Trim()
+        if ($t -eq '' -or $t.StartsWith(';') -or $t.StartsWith('#') -or $t.StartsWith('[')) { continue }
+        $i = $t.IndexOf('=')
+        if ($i -gt 0) { $ini[$t.Substring(0, $i).Trim().ToLower()] = $t.Substring($i + 1).Trim() }
+    }
+}
+
+function Get-Setting([string]$key, [string]$default) {
+    $k = $key.ToLower()
+    if ($ini.ContainsKey($k) -and $ini[$k] -ne '') { return $ini[$k] }
+    return $default
+}
+
+function Get-IntSetting([string]$key, [int]$default, [int]$min, [int]$max) {
+    $v = 0
+    if ([int]::TryParse((Get-Setting $key ''), [ref]$v) -and $v -ge $min -and $v -le $max) { return $v }
+    return $default
+}
+
+$server   = Get-Setting 'Server' '192.168.11.16,1433'
+$database = Get-Setting 'Datenbank' 'Hotline'
+$sqlUser  = Get-Setting 'Benutzer' 'AVAYA_SERVICE'
+$defDays  = Get-IntSetting 'StandardZeitraumTage' 30 1 3650
+$autoSec  = Get-IntSetting 'AutoAktualisierungSekunden' 30 5 3600
+$defLimit = [string](Get-IntSetting 'MaxZeilen' 5000 1 1000000)
+$viewMap  = @{ 'detail' = 0; 'anrufer' = 1; 'angerufene' = 2; 'tag' = 3; 'stunde' = 4 }
+$defView  = 1
+$vn = (Get-Setting 'StandardAnsicht' 'Anrufer').ToLower()
+if ($viewMap.ContainsKey($vn)) { $defView = $viewMap[$vn] }
 
 $iconPath = Join-Path $PSScriptRoot 'Telefon.ico'
 
@@ -155,7 +210,7 @@ if (Test-Path $iconPath) { $form.Icon = New-Object System.Drawing.Icon($iconPath
 $dtFrom = New-Object System.Windows.Forms.DateTimePicker
 $dtFrom.Format = 'Custom'
 $dtFrom.CustomFormat = 'dd.MM.yyyy HH:mm'
-$dtFrom.Value = (Get-Date).Date.AddDays(-30)
+$dtFrom.Value = (Get-Date).Date.AddDays(-($defDays - 1))
 $dtFrom.Location = New-Object System.Drawing.Point(50, 14)
 $dtFrom.Width = 135
 $form.Controls.Add($dtFrom)
@@ -211,7 +266,7 @@ $cmbView.DropDownStyle = 'DropDownList'
 $cmbView.Location = New-Object System.Drawing.Point(555, 49)
 $cmbView.Width = 170
 [void]$cmbView.Items.AddRange(@('Einzelanrufe (Detail)', 'Je Anrufer', 'Je angerufene Nummer', 'Je Tag', 'Je Stunde'))
-$cmbView.SelectedIndex = 1
+$cmbView.SelectedIndex = $defView
 $form.Controls.Add($cmbView)
 
 [void](New-Lbl 'Max. Zeilen:' 740 53)
@@ -220,7 +275,8 @@ $cmbLimit.DropDownStyle = 'DropDownList'
 $cmbLimit.Location = New-Object System.Drawing.Point(815, 49)
 $cmbLimit.Width = 75
 [void]$cmbLimit.Items.AddRange(@('1000', '5000', '20000', '100000'))
-$cmbLimit.SelectedIndex = 1
+if (-not $cmbLimit.Items.Contains($defLimit)) { [void]$cmbLimit.Items.Add($defLimit) }
+$cmbLimit.SelectedItem = $defLimit
 $form.Controls.Add($cmbLimit)
 
 $btnRefresh = New-Object System.Windows.Forms.Button
@@ -254,25 +310,37 @@ foreach ($k in $presets.Keys) {
 
 $btnExport = New-Object System.Windows.Forms.Button
 $btnExport.Text = 'Export CSV …'
-$btnExport.Location = New-Object System.Drawing.Point(640, 83)
+$btnExport.Location = New-Object System.Drawing.Point(625, 83)
 $btnExport.Size = New-Object System.Drawing.Size(100, 26)
 $form.Controls.Add($btnExport)
 
 $btnCopy = New-Object System.Windows.Forms.Button
 $btnCopy.Text = 'Kopieren'
-$btnCopy.Location = New-Object System.Drawing.Point(750, 83)
-$btnCopy.Size = New-Object System.Drawing.Size(80, 26)
+$btnCopy.Location = New-Object System.Drawing.Point(730, 83)
+$btnCopy.Size = New-Object System.Drawing.Size(75, 26)
 $form.Controls.Add($btnCopy)
 
+$btnPrint = New-Object System.Windows.Forms.Button
+$btnPrint.Text = 'Drucken …'
+$btnPrint.Location = New-Object System.Drawing.Point(810, 83)
+$btnPrint.Size = New-Object System.Drawing.Size(75, 26)
+$form.Controls.Add($btnPrint)
+
+$btnPdf = New-Object System.Windows.Forms.Button
+$btnPdf.Text = 'PDF …'
+$btnPdf.Location = New-Object System.Drawing.Point(890, 83)
+$btnPdf.Size = New-Object System.Drawing.Size(65, 26)
+$form.Controls.Add($btnPdf)
+
 $chkAuto = New-Object System.Windows.Forms.CheckBox
-$chkAuto.Text = 'Auto-Aktualisierung (30 s)'
-$chkAuto.Location = New-Object System.Drawing.Point(850, 85)
+$chkAuto.Text = "Auto-Aktualisierung ($autoSec s)"
+$chkAuto.Location = New-Object System.Drawing.Point(965, 85)
 $chkAuto.AutoSize = $true
 $form.Controls.Add($chkAuto)
 
 $btnLogin = New-Object System.Windows.Forms.Button
 $btnLogin.Text = 'Anmeldung …'
-$btnLogin.Location = New-Object System.Drawing.Point(1030, 83)
+$btnLogin.Location = New-Object System.Drawing.Point(940, 10)
 $btnLogin.Size = New-Object System.Drawing.Size(100, 26)
 $form.Controls.Add($btnLogin)
 
@@ -300,7 +368,7 @@ $status.Text = 'Bereit.  Tipp: Doppelklick auf eine Gruppenzeile zeigt die zugeh
 $form.Controls.Add($status)
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 30000
+$timer.Interval = $autoSec * 1000
 
 # ------------------------------------------------------------------ Datenbank
 function Load-Directions {
@@ -494,6 +562,16 @@ ORDER BY DATEPART(hour, CallDate);
         if ($view -le 3 -and $rows -ge $max) { $txt += " ACHTUNG: Zeilenlimit ($max) erreicht – Ergebnis evtl. unvollständig." }
         $txt += "  (Stand $((Get-Date).ToString('HH:mm:ss')))"
         $status.Text = $txt
+        $flt = @()
+        if ($cmbDir.SelectedIndex -gt 0) { $flt += "Richtung $($cmbDir.SelectedItem)" }
+        if ($txtCli.Text.Trim() -ne '') { $flt += "Anrufer '$($txtCli.Text.Trim())'" }
+        if ($txtCalled.Text.Trim() -ne '') { $flt += "Angerufene Nr. '$($txtCalled.Text.Trim())'" }
+        if ([int]$numMin.Value -gt 0) { $flt += "Dauer ab $($numMin.Value) s" }
+        if ([int]$numMax.Value -gt 0) { $flt += "Dauer bis $($numMax.Value) s" }
+        $script:lastInfo1 = "Ansicht: $($cmbView.SelectedItem)   |   Zeitraum: $period"
+        $script:lastInfo2 = "$rows Zeilen, $calls Anrufe"
+        if ($view -eq 0) { $script:lastInfo2 += ", Gesamtdauer $(Format-Dur $sec)" }
+        if ($flt.Count -gt 0) { $script:lastInfo2 += "   |   Filter: " + ($flt -join ', ') }
     }
     catch {
         $status.Text = 'Fehler beim Laden.'
@@ -555,19 +633,163 @@ $btnCopy.Add_Click({
     }
 })
 
+# ------------------------------------------------------------------ Drucken / PDF
+function Get-CellText($v, [string]$colName) {
+    if ($v -is [System.DBNull] -or $null -eq $v) { return '' }
+    if ($v -is [datetime]) {
+        if ($colName -eq 'Datum') { return $v.ToString('dd.MM.yyyy') }
+        if ($colName -eq 'Zeit') { return $v.ToString('dd.MM.yyyy HH:mm:ss') }
+        return $v.ToString('dd.MM.yyyy HH:mm')
+    }
+    return [string]$v
+}
+
+function Print-Page($e) {
+    $g = $e.Graphics
+    $b = $e.MarginBounds
+    $view = $script:table.DefaultView
+    $cols = $script:table.Columns
+    $fH = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+    $fC = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $fT = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
+    $fS = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $rowH = [single]($fC.GetHeight($g) + 6)
+    $sf = New-Object System.Drawing.StringFormat
+    $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+    $sf.Trimming = [System.Drawing.StringTrimming]::EllipsisCharacter
+    $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+    $sfR = New-Object System.Drawing.StringFormat($sf)
+    $sfR.Alignment = [System.Drawing.StringAlignment]::Far
+
+    if ($null -eq $script:prWidths) {
+        $w = @()
+        $n = [math]::Min($view.Count, 300)
+        foreach ($c in $cols) {
+            $mw = $g.MeasureString($c.ColumnName, $fH).Width
+            for ($i = 0; $i -lt $n; $i++) {
+                $tw = $g.MeasureString((Get-CellText $view[$i][$c.ColumnName] $c.ColumnName), $fC).Width
+                if ($tw -gt $mw) { $mw = $tw }
+            }
+            $w += ($mw + 14)
+        }
+        $sum = 0.0; foreach ($x in $w) { $sum += $x }
+        $f = $b.Width / $sum
+        $script:prWidths = @(); foreach ($x in $w) { $script:prWidths += [single]($x * $f) }
+    }
+
+    $script:prPage++
+    $y = [single]$b.Top
+    if ($script:prPage -eq 1) {
+        $g.DrawString('Anrufauswertung', $fT, [System.Drawing.Brushes]::Black, [single]$b.Left, $y)
+        $y += $fT.GetHeight($g) + 2
+        $g.DrawString($script:lastInfo1, $fS, [System.Drawing.Brushes]::Black, [single]$b.Left, $y)
+        $y += $fS.GetHeight($g) + 1
+        $g.DrawString($script:lastInfo2, $fS, [System.Drawing.Brushes]::Black, [single]$b.Left, $y)
+        $y += $fS.GetHeight($g) + 8
+    }
+
+    # Kopfzeile (auf jeder Seite)
+    $x = [single]$b.Left
+    $g.FillRectangle([System.Drawing.Brushes]::LightGray, [single]$b.Left, $y, [single]$b.Width, $rowH)
+    for ($ci = 0; $ci -lt $cols.Count; $ci++) {
+        $rect = New-Object System.Drawing.RectangleF(($x + 3), $y, ($script:prWidths[$ci] - 6), $rowH)
+        $fmt = $sf
+        if ($cols[$ci].DataType -eq [int] -or $cols[$ci].DataType -eq [long] -or $cols[$ci].DataType -eq [decimal]) { $fmt = $sfR }
+        $g.DrawString($cols[$ci].ColumnName, $fH, [System.Drawing.Brushes]::Black, $rect, $fmt)
+        $x += $script:prWidths[$ci]
+    }
+    $y += $rowH
+
+    $bottom = $b.Bottom - 22
+    while ($script:prRow -lt $view.Count -and ($y + $rowH) -le $bottom) {
+        $x = [single]$b.Left
+        if (($script:prRow % 2) -eq 1) { $g.FillRectangle((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(242, 246, 250))), [single]$b.Left, $y, [single]$b.Width, $rowH) }
+        for ($ci = 0; $ci -lt $cols.Count; $ci++) {
+            $name = $cols[$ci].ColumnName
+            $rect = New-Object System.Drawing.RectangleF(($x + 3), $y, ($script:prWidths[$ci] - 6), $rowH)
+            $fmt = $sf
+            if ($cols[$ci].DataType -eq [int] -or $cols[$ci].DataType -eq [long] -or $cols[$ci].DataType -eq [decimal]) { $fmt = $sfR }
+            $g.DrawString((Get-CellText $view[$script:prRow][$name] $name), $fC, [System.Drawing.Brushes]::Black, $rect, $fmt)
+            $x += $script:prWidths[$ci]
+        }
+        $y += $rowH
+        $script:prRow++
+    }
+    $g.DrawLine([System.Drawing.Pens]::Gray, [single]$b.Left, $y, [single]($b.Left + $b.Width), $y)
+
+    # Fusszeile
+    $foot = "Seite $($script:prPage)   |   gedruckt am $((Get-Date).ToString('dd.MM.yyyy HH:mm'))"
+    $g.DrawString($foot, $fS, [System.Drawing.Brushes]::Gray, [single]$b.Left, [single]($b.Bottom - 14))
+
+    $e.HasMorePages = ($script:prRow -lt $view.Count)
+    foreach ($o in @($fH, $fC, $fT, $fS, $sf, $sfR)) { $o.Dispose() }
+}
+
+function New-PrintDoc {
+    $doc = New-Object System.Drawing.Printing.PrintDocument
+    $doc.DocumentName = 'Avaya Anrufauswertung'
+    $doc.DefaultPageSettings.Landscape = $true
+    $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(50, 50, 50, 50)
+    $doc.Add_BeginPrint({ $script:prRow = 0; $script:prPage = 0; $script:prWidths = $null })
+    $doc.Add_PrintPage({ param($sender, $e) Print-Page $e })
+    return $doc
+}
+
+function Test-HasData {
+    if ($null -eq $script:table -or $script:table.Rows.Count -eq 0) {
+        [System.Windows.Forms.MessageBox]::Show('Keine Daten zum Drucken.', 'Drucken', 'OK', 'Information') | Out-Null
+        return $false
+    }
+    return $true
+}
+
+$btnPrint.Add_Click({
+    if (-not (Test-HasData)) { return }
+    $dlg = New-Object System.Windows.Forms.PrintPreviewDialog
+    $dlg.Document = (New-PrintDoc)
+    $dlg.WindowState = 'Maximized'
+    $dlg.UseAntiAlias = $true
+    if (Test-Path $iconPath) { $dlg.Icon = New-Object System.Drawing.Icon($iconPath) }
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
+})
+
+$btnPdf.Add_Click({
+    if (-not (Test-HasData)) { return }
+    $printer = 'Microsoft Print to PDF'
+    if ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters -notcontains $printer) {
+        [System.Windows.Forms.MessageBox]::Show("Der Drucker '$printer' ist nicht installiert.`n`nAlternative: 'Drucken …' und dort einen PDF-Drucker wählen.", 'PDF', 'OK', 'Warning') | Out-Null
+        return
+    }
+    $dlg = New-Object System.Windows.Forms.SaveFileDialog
+    $dlg.Filter = 'PDF-Datei (*.pdf)|*.pdf'
+    $dlg.FileName = 'Anrufe_' + (Get-Date).ToString('yyyyMMdd_HHmm') + '.pdf'
+    if ($dlg.ShowDialog() -ne 'OK') { return }
+    try {
+        $doc = New-PrintDoc
+        $doc.PrinterSettings.PrinterName = $printer
+        $doc.PrinterSettings.PrintToFile = $true
+        $doc.PrinterSettings.PrintFileName = $dlg.FileName
+        $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+        $doc.Print()
+        $status.Text = "PDF gespeichert: $($dlg.FileName)"
+    }
+    catch { [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'PDF-Fehler', 'OK', 'Error') | Out-Null }
+})
+
 # ------------------------------------------------------------------ Ereignisse
 $btnRefresh.Add_Click({ Load-Calls })
 $btnLogin.Add_Click({ if (Request-Login) { Load-Calls } })
 
 $btnReset.Add_Click({
-    $dtFrom.Value = (Get-Date).Date.AddDays(-30)
+    $dtFrom.Value = (Get-Date).Date.AddDays(-($defDays - 1))
     $dtTo.Value = (Get-Date).Date.AddDays(1).AddMinutes(-1)
     $cmbDir.SelectedIndex = 0
     $txtCli.Text = ''
     $txtCalled.Text = ''
     $numMin.Value = 0
     $numMax.Value = 0
-    $cmbView.SelectedIndex = 1
+    $cmbView.SelectedIndex = $defView
     Load-Calls
 })
 

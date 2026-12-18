@@ -25,6 +25,18 @@ Filter:
 - Gesprächsdauer von/bis in Sekunden (z. B. ab 1 s = nur angenommene Gespräche)
 - Maximale Zeilenzahl
 
+Einstellungen:
+In Einstellungen.ini (Textdatei neben dem Skript) lassen sich Server, Datenbank, Benutzer,
+Standard-Zeitraum, Standard-Ansicht, maximale Zeilenzahl und das Intervall der
+Auto-Aktualisierung ändern. Änderungen wirken beim nächsten Start. Fehlt die Datei,
+wird sie mit den Standardwerten neu angelegt.
+
+Drucken / PDF:
+- "Drucken …" öffnet die Druckvorschau der aktuellen Ansicht (Querformat, Kopfzeile auf
+  jeder Seite, Seitenzahl) und druckt von dort auf den gewählten Drucker.
+- "PDF …" speichert die aktuelle Ansicht direkt als PDF-Datei (benötigt den in Windows 10/11
+  enthaltenen Drucker "Microsoft Print to PDF"). Gedruckt wird in der aktuellen Sortierung.
+
 Weitere Funktionen:
 - Spaltenköpfe anklicken = sortieren
 - Export als CSV (Excel-tauglich, Semikolon, UTF-8)
