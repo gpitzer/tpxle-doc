@@ -3,6 +3,8 @@
 # SQL-Zugangsdaten werden beim Start abgefragt und nicht gespeichert.
 # Es werden ausschliesslich SELECT-Abfragen auf dbo.AvayaCalls ausgefuehrt.
 
+trap { Write-Host ('FEHLER: ' + $_) -ForegroundColor Red; [void](Read-Host 'Enter zum Beenden'); break }
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Data
@@ -13,15 +15,44 @@ $server   = '192.168.11.16,1433'
 $database = 'Hotline'
 $sqlUser  = 'AVAYA_SERVICE'
 
-$credential = Get-Credential -UserName $sqlUser -Message "SQL-Anmeldung für $server / $database"
-if ($null -eq $credential) { exit }
+Write-Host 'Avaya Anrufauswertung wird gestartet ...'
 
-$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($credential.Password)
-try   { $sqlPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+function Show-Login([string]$user, [string]$info) {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'SQL-Anmeldung'
+    $f.Size = New-Object System.Drawing.Size(380, 220)
+    $f.StartPosition = 'CenterScreen'
+    $f.FormBorderStyle = 'FixedDialog'
+    $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.TopMost = $true
+    $l0 = New-Object System.Windows.Forms.Label
+    $l0.Text = $info; $l0.Location = New-Object System.Drawing.Point(15, 12); $l0.Size = New-Object System.Drawing.Size(340, 20)
+    $l1 = New-Object System.Windows.Forms.Label
+    $l1.Text = 'Benutzer:'; $l1.Location = New-Object System.Drawing.Point(15, 50); $l1.AutoSize = $true
+    $tu = New-Object System.Windows.Forms.TextBox
+    $tu.Text = $user; $tu.Location = New-Object System.Drawing.Point(100, 46); $tu.Width = 240
+    $l2 = New-Object System.Windows.Forms.Label
+    $l2.Text = 'Kennwort:'; $l2.Location = New-Object System.Drawing.Point(15, 85); $l2.AutoSize = $true
+    $tp = New-Object System.Windows.Forms.TextBox
+    $tp.UseSystemPasswordChar = $true; $tp.Location = New-Object System.Drawing.Point(100, 81); $tp.Width = 240
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Anmelden'; $ok.Location = New-Object System.Drawing.Point(160, 130); $ok.Size = New-Object System.Drawing.Size(90, 28)
+    $ok.DialogResult = 'OK'
+    $ca = New-Object System.Windows.Forms.Button
+    $ca.Text = 'Abbrechen'; $ca.Location = New-Object System.Drawing.Point(260, 130); $ca.Size = New-Object System.Drawing.Size(90, 28)
+    $ca.DialogResult = 'Cancel'
+    $f.AcceptButton = $ok; $f.CancelButton = $ca
+    $f.Controls.AddRange(@($l0, $l1, $tu, $l2, $tp, $ok, $ca))
+    $f.Add_Shown({ $f.Activate(); $tp.Focus() })
+    if ($f.ShowDialog() -ne 'OK') { return $null }
+    return @{ User = $tu.Text; Password = $tp.Text }
+}
 
-$connectionString = "Server=$server;Database=$database;User ID=$($credential.UserName);Password=$sqlPassword;Encrypt=False;TrustServerCertificate=True;Application Name=Avaya Anrufauswertung;"
-$sqlPassword = $null
+$login = Show-Login $sqlUser "SQL-Anmeldung für $server / $database"
+if ($null -eq $login) { exit }
+
+$connectionString = "Server=$server;Database=$database;User ID=$($login.User);Password=$($login.Password);Encrypt=False;TrustServerCertificate=True;Application Name=Avaya Anrufauswertung;"
+$login = $null
 
 $script:table = $null
 
