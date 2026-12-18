@@ -8,6 +8,13 @@ trap {
     break
 }
 
+# Eigene App-ID: Die Taskleiste zeigt dann das Fenster-Icon (Telefonhörer) statt des PowerShell-Symbols
+try {
+    Add-Type -Namespace Win32 -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);'
+    [Win32.Shell]::SetCurrentProcessExplicitAppUserModelID('Hotline.AvayaAnrufauswertung')
+}
+catch { }
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Data
