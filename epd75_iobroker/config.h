@@ -12,7 +12,7 @@
 #define NTP_SERVER  "de.pool.ntp.org"
 
 // ---------- Aktualisierung ----------
-#define SLEEP_MIN   15            // Minuten Deep-Sleep zwischen zwei Updates
+#define SLEEP_MIN   5             // Minuten Deep-Sleep zwischen zwei Updates
 
 // ---------- Pins: Waveshare e-Paper ESP32 Driver Board ----------
 #define EPD_SCK   13
