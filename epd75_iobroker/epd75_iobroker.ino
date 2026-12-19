@@ -1,6 +1,7 @@
 /*
   ioBroker-Dashboard auf Waveshare 7.5" e-Paper (800x480, S/W, V2)
-  Optik: angelehnt an die ioBroker-VIS (Energiefluss oben, Aussen/Innen/Auto/Regen unten)
+  Optik: kombiniert aus ioBroker-VIS und 4,26"-Display
+         (Kopfzeile Zeit/Regen/Aussen/Innen, PV + Akku, PV-Ertrag 7 Tage, Auto)
 
   Hardware : ESP32 + Waveshare e-Paper ESP32 Driver Board
   Libraries: GxEPD2, U8g2_for_Adafruit_GFX, ArduinoJson (v7)
@@ -28,31 +29,30 @@ U8G2_FOR_ADAFRUIT_GFX u8g2;
 enum Key {
   K_BATT_SOC,
   K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert (W aktuell / kWh heute)
-  K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF,
-  K_AUTO_RANGE, K_AUTO_ZIEL, K_AUTO_GELADEN, K_AUTO_SOC, K_AUTO_TEXT,
+  K_PV_HIST,          // Text: JSON-Array der letzten 6 Tage in kWh, aeltester zuerst, z.B. [3.2,4.8,2.1,5.6,6.0,4.4]
+  K_AUSSEN, K_INNEN,
+  K_AUTO_SOC, K_AUTO_RANGE, K_AUTO_LADE_W, K_AUTO_GELADEN, K_AUTO_TEXT,
   K_REGEN_1H, K_REGEN_HEUTE, K_REGEN_GESTERN,
   K_COUNT
 };
 
 const char* IDS[K_COUNT] = {
   /* K_BATT_SOC      */ "javascript.0.energie.batterie.soc",         // %
-  /* K_PV_W          */ "javascript.0.energie.pv.leistung"      /* Summe PV1+PV2 */,
-  /* K_PV_KWH        */ "javascript.0.energie.pv.gesamt_heute",
+  /* K_PV_W          */ "javascript.0.energie.pv.leistung",          // W, Summe PV1+PV2
+  /* K_PV_KWH        */ "javascript.0.energie.pv.gesamt_heute",      // kWh heute
+  /* K_PV_HIST       */ "javascript.0.energie.pv.verlauf_6tage",     // Text (JSON-Array)
   /* K_AUSSEN        */ "javascript.0.wetter.aussen_temp",
-  /* K_AUSSEN_MIN    */ "javascript.0.wetter.temp_min",
-  /* K_AUSSEN_MAX    */ "javascript.0.wetter.temp_max",
   /* K_INNEN         */ "javascript.0.haus.innen_temp",
-  /* K_VORLAUF       */ "javascript.0.heizung.vorlauf",
-  /* K_AUTO_RANGE    */ "javascript.0.auto.reichweite",              // km
-  /* K_AUTO_ZIEL     */ "javascript.0.auto.ladeziel",                // %
-  /* K_AUTO_GELADEN  */ "javascript.0.auto.geladen_kwh",
   /* K_AUTO_SOC      */ "javascript.0.auto.soc",                     // %
-  /* K_AUTO_TEXT     */ "javascript.0.auto.status_text",             // Text
+  /* K_AUTO_RANGE    */ "javascript.0.auto.reichweite",              // km
+  /* K_AUTO_LADE_W   */ "javascript.0.auto.ladeleistung",            // W
+  /* K_AUTO_GELADEN  */ "javascript.0.auto.geladen_kwh",
+  /* K_AUTO_TEXT     */ "javascript.0.auto.status_text",             // Text, z.B. "Ladung beendet · verbunden"
   /* K_REGEN_1H      */ "javascript.0.wetter.regen_1h",              // mm
   /* K_REGEN_HEUTE   */ "javascript.0.wetter.regen_heute",
   /* K_REGEN_GESTERN */ "javascript.0.wetter.regen_gestern",
 };
-inline bool isText(int k) { return k == K_AUTO_TEXT; }
+inline bool isText(int k) { return k == K_AUTO_TEXT || k == K_PV_HIST; }
 
 float  num[K_COUNT];
 String str[K_COUNT];
@@ -80,7 +80,7 @@ bool fetchData() {
       if (strcmp(id, IDS[i]) != 0) continue;
       JsonVariantConst v = o["val"];
       if (v.isNull()) break;
-      if (isText(i)) str[i] = v.as<String>();
+      if (isText(i)) { if (v.is<const char*>()) str[i] = v.as<String>(); else serializeJson(v, str[i]); }
       else if (v.is<bool>()) num[i] = v.as<bool>() ? 1.0f : 0.0f;
       else num[i] = v.as<float>();
       break;
@@ -93,10 +93,16 @@ Dash buildDash() {
   Dash d;
   d.battSoc = num[K_BATT_SOC];
   d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
-  d.aussen = num[K_AUSSEN]; d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX];
-  d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF];
-  d.autoRange = num[K_AUTO_RANGE]; d.autoZiel = num[K_AUTO_ZIEL]; d.autoGeladen = num[K_AUTO_GELADEN];
-  d.autoSoc = num[K_AUTO_SOC]; d.autoText = str[K_AUTO_TEXT];
+  // Verlauf: Array (als Text oder echtes JSON) -> die letzten 6 Werte
+  JsonDocument h;
+  if (str[K_PV_HIST].length() && !deserializeJson(h, str[K_PV_HIST])) {
+    JsonArrayConst arr = h.as<JsonArrayConst>();
+    int n = arr.size(), off = n > 6 ? n - 6 : 0, slot = 6 - (n - off);
+    for (int i = off; i < n; i++, slot++) if (!arr[i].isNull()) d.pvHist[slot] = arr[i].as<float>();
+  }
+  d.aussen = num[K_AUSSEN]; d.innen = num[K_INNEN];
+  d.autoSoc = num[K_AUTO_SOC]; d.autoRange = num[K_AUTO_RANGE]; d.autoLadeW = num[K_AUTO_LADE_W];
+  d.autoGeladen = num[K_AUTO_GELADEN]; d.autoText = str[K_AUTO_TEXT];
   d.regen1h = num[K_REGEN_1H]; d.regenHeute = num[K_REGEN_HEUTE]; d.regenGestern = num[K_REGEN_GESTERN];
   return d;
 }
