@@ -109,6 +109,39 @@ static void carBattery(int x, int y, float soc, const String& text) {
   }
 }
 
+// Haus als Akku: Kontur (Dach, Kamin, Wand) + Fuellung von unten bis Ladestand
+// w x h frei waehlbar (z.B. 72x66); Form wird zur Laufzeit berechnet, kein Bitmap noetig
+static bool houseIn(int x, int y, int w, int h, int inset) {
+  if (x < 0 || x >= w) return false;
+  int roofH = h * 45 / 100, ov = w / 12;                 // Dachhoehe, Dachueberstand
+  int wallL = ov + inset, wallR = w - 1 - ov - inset;
+  int top = inset, bot = h - 1 - inset;
+  if (y < top || y > bot) return false;
+  int cx = w / 2;
+  if (y < roofH) {                                        // Dachdreieck
+    int half = (cx - inset) * (y - top) / max(1, roofH - top);
+    bool inRoof = x >= cx - half && x <= cx + half;
+    int chL = w * 66 / 100 + inset, chR = w * 80 / 100 - inset, chT = h * 6 / 100 + inset;  // Kamin
+    bool inChim = x >= chL && x <= chR && y >= chT;
+    return inRoof || inChim;
+  }
+  return x >= wallL && x <= wallR;                        // Wand
+}
+static void houseBattery(int x, int y, int w, int h, float soc, int t) {
+  float pct = isnan(soc) ? 0 : constrain(soc, 0, 100);
+  int top = 0, bot = h - 1;
+  int fy = bot - (int)((bot - top + 1) * pct / 100.0f);   // Fuellgrenze von unten
+  for (int yy = 0; yy < h; yy++)
+    for (int xx = 0; xx < w; xx++) {
+      if (!houseIn(xx, yy, w, h, 0)) continue;
+      bool edge = false;                                  // Rand: Nachbar innerhalb t ausserhalb der Form
+      for (int dy = -t; dy <= t && !edge; dy++)
+        for (int dx = -t; dx <= t && !edge; dx++)
+          if (dx * dx + dy * dy <= t * t && !houseIn(xx + dx, yy + dy, w, h, 0)) edge = true;
+      if (edge || yy > fy) display.drawPixel(x + xx, y + yy, BLK);
+    }
+}
+
 // ---------- Raster ----------
 // Abgerundete Karte mit doppelter Linie (wie in den Entwuerfen)
 static void card(int x, int y, int w, int h) {
@@ -141,7 +174,7 @@ static void drawEnergy(const Dash& d) {
   card(4, Y2, 258, Y3 - Y2 - 6); card(271, Y2, 258, Y3 - Y2 - 6); card(538, Y2, 258, Y3 - Y2 - 6);
   label(133, Y2 + 26, "Akku Haus"); label(400, Y2 + 26, "PV-Leistung"); label(666, Y2 + 26, "PV heute");
   // Akku: Batteriesymbol + Prozent
-  batteryH(28, Y2 + 50, 64, 36, d.battSoc, "", 6);
+  houseBattery(30, Y2 + 36, 70, 66, d.battSoc, 3);
   u8g2.setFont(u8g2_font_fub35_tf); txt(112, Y2 + 88, fmt(d.battSoc, 0) + "%");
   valUnitC(400, Y2 + 90, fmtThousands(d.pvW), u8g2_font_fub42_tn, "W", u8g2_font_fub30_tf, 8);
   valUnitC(666, Y2 + 90, fmt(d.pvKwh, 1), u8g2_font_fub42_tn, "kWh", u8g2_font_fub30_tf, 8);
