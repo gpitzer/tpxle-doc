@@ -184,21 +184,26 @@ static void drawEnergy(const Dash& d) {
 static void drawCar(const Dash& d) {
   const int xr = 533;
   card(4, Y3, 525, DH - Y3 - 4);
-  label(xr / 2, Y3 + 22, "Audi Q4 e-tron");
   // Auto-Silhouette als Akkusymbol mit Prozent
-  u8g2.setFont(u8g2_font_fub17_tf);
-  carBattery(14, Y3 + 34, d.autoSoc, fmt(d.autoSoc, 0) + "%");
+  u8g2.setFont(u8g2_font_fub20_tf);
+  carBattery(12, Y3 + 10, d.autoSoc, fmt(d.autoSoc, 0) + "%");
   // Kennzahlen in zwei Spalten
-  const int c1 = 192, c2 = 362;
-  u8g2.setFont(u8g2_font_courR12_tf); txt(c1, Y3 + 42, "Reichweite"); txt(c2, Y3 + 42, "Ziel");
-  u8g2.setFont(u8g2_font_fub17_tf);   txt(c1, Y3 + 64, fmt(d.autoRange, 0) + " km"); txt(c2, Y3 + 64, fmt(d.autoZiel, 0) + " %");
-  u8g2.setFont(u8g2_font_courR12_tf); txt(c1, Y3 + 84, "Geladen"); txt(c2, Y3 + 84, "Ladeleistung");
-  u8g2.setFont(u8g2_font_fub17_tf);   txt(c1, Y3 + 106, fmt(d.autoGeladen, 1) + " kWh");
-  txt(c2, Y3 + 106, fmt(isnan(d.autoLadeW) ? NAN : d.autoLadeW / 1000.0f, 1) + " kW");
-  // Status ueber die ganze Breite unten
-  u8g2.setFont(u8g2_font_courR12_tf);
-  String st = d.autoText; while (tw(st) > xr - 24 && st.length() > 3) st = st.substring(0, st.length() - 1);
-  txtC(xr / 2 + 2, DH - 12, st);
+  const int c1 = 214, c2 = 380;
+  u8g2.setFont(u8g2_font_courR14_tf); txt(c1, Y3 + 26, "Reichweite"); txt(c2, Y3 + 26, "Ziel");
+  u8g2.setFont(u8g2_font_fub25_tf);   txt(c1, Y3 + 56, fmt(d.autoRange, 0) + " km"); txt(c2, Y3 + 56, fmt(d.autoZiel, 0) + " %");
+  u8g2.setFont(u8g2_font_courR14_tf); txt(c1, Y3 + 84, "Geladen"); txt(c2, Y3 + 84, "Ladeleistung");
+  u8g2.setFont(u8g2_font_fub25_tf);   txt(c1, Y3 + 114, fmt(d.autoGeladen, 1) + " kWh");
+  txt(c2, Y3 + 114, fmt(isnan(d.autoLadeW) ? NAN : d.autoLadeW / 1000.0f, 1) + " kW");
+  // Status unter dem Auto, bis zu drei Zeilen
+  u8g2.setFont(u8g2_font_courR10_tf);
+  const int maxw = c1 - 20;
+  String ln[3]; int n = 0; String s = d.autoText; int i = 0;
+  while (i < (int)s.length() && n < 3) {
+    int sp = s.indexOf(' ', i); String w = s.substring(i, sp < 0 ? s.length() : sp); i = sp < 0 ? s.length() : sp + 1;
+    String t = ln[n].length() ? ln[n] + " " + w : w;
+    if (tw(t) > maxw && ln[n].length()) { if (++n < 3) ln[n] = w; } else ln[n] = t;
+  }
+  for (int k = 0; k < 3; k++) { while (tw(ln[k]) > maxw && ln[k].length() > 3) ln[k] = ln[k].substring(0, ln[k].length() - 1); txt(14, Y3 + 90 + k * 14, ln[k]); }
 }
 
 static void drawRain(const Dash& d) {
