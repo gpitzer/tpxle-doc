@@ -1,7 +1,7 @@
 #pragma once
 /*
   Zeichenroutinen fuer das Dashboard (7,5", 800x480, S/W).
-  Stil wie das 4,26"-Display: Raster mit duennen Linien, Labels in Courier,
+  Stil wie das 4,26"-Display, Rahmen wie die Entwuerfe (abgerundete Karten), Labels in Courier,
   Werte in FreeUniversal Bold. Inhalte wie Entwurf 4:
     - Kopfzeile : Uhrzeit links, Datum rechts
     - Zeile 2   : Innen | Aussen (gross)
@@ -93,50 +93,50 @@ static void batteryH(int x, int y, int w, int h, float soc, const String& text, 
 }
 
 // ---------- Raster ----------
-static void hline(int y) { display.fillRect(0, y, DW, 2, BLK); }
-static void vline(int x, int y0, int y1) { display.fillRect(x, y0, 2, y1 - y0, BLK); }
+// Abgerundete Karte mit doppelter Linie (wie in den Entwuerfen)
+static void card(int x, int y, int w, int h) {
+  display.drawRoundRect(x, y, w, h, 14, BLK);
+  display.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 13, BLK);
+}
 static void label(int cx, int y, const char* l) { u8g2.setFont(u8g2_font_courR14_tf); txtC(cx, y, l); }
 static void note(int cx, int y, const String& s) { u8g2.setFont(u8g2_font_courR12_tf); txtC(cx, y, s); }
 
-static const int Y1 = 88, Y2 = 232, Y3 = 348;    // Linien unter Kopfzeile / Temperaturen / Energie
+static const int Y1 = 84, Y2 = 230, Y3 = 348;    // Oberkanten Temperaturen / Energie / Audi+Regen (Luecke 6 px)
 
 static void drawHeader(const Dash& d) {
   char buf[24];
   if (d.hour >= 0) snprintf(buf, sizeof(buf), "%02d:%02d", d.hour, d.minute); else strcpy(buf, "--:--");
-  u8g2.setFont(u8g2_font_fub49_tn); txt(16, 72, buf);
+  u8g2.setFont(u8g2_font_fub49_tn); txt(14, 68, buf);
   if (d.hour >= 0) snprintf(buf, sizeof(buf), "%s %d. %s", WT_KURZ[d.wday % 7], d.mday, MON3[d.mon % 12]); else strcpy(buf, "--");
-  u8g2.setFont(u8g2_font_fub30_tf); txtR(DW - 16, 64, buf);
-  hline(Y1);
+  u8g2.setFont(u8g2_font_fub30_tf); txtR(DW - 14, 62, buf);
 }
 
 static void drawTemps(const Dash& d) {
-  vline(400, Y1, Y2);
+  card(4, Y1, 393, Y2 - Y1 - 6); card(403, Y1, 393, Y2 - Y1 - 6);
   label(200, Y1 + 26, "Innentemperatur"); label(600, Y1 + 26, "Aussentemperatur");
-  valUnitC(200, Y1 + 104, fmtTemp(d.innen),  u8g2_font_fub49_tn, "\xC2\xB0" "C", u8g2_font_fub30_tf, 4);
-  valUnitC(600, Y1 + 104, fmtTemp(d.aussen), u8g2_font_fub49_tn, "\xC2\xB0" "C", u8g2_font_fub30_tf, 4);
-  note(200, Y1 + 132, "Vorlauf " + fmt(d.vorlauf, 1) + " \xC2\xB0" "C");
-  note(600, Y1 + 132, "min " + fmtTemp(d.aussenMin) + "\xC2\xB0 \xC2\xB7 max " + fmtTemp(d.aussenMax) + "\xC2\xB0");
-  hline(Y2);
+  valUnitC(200, Y1 + 98, fmtTemp(d.innen),  u8g2_font_fub49_tn, "\xC2\xB0" "C", u8g2_font_fub30_tf, 4);
+  valUnitC(600, Y1 + 98, fmtTemp(d.aussen), u8g2_font_fub49_tn, "\xC2\xB0" "C", u8g2_font_fub30_tf, 4);
+  note(200, Y1 + 124, "Vorlauf " + fmt(d.vorlauf, 1) + " \xC2\xB0" "C");
+  note(600, Y1 + 124, "min " + fmtTemp(d.aussenMin) + "\xC2\xB0 \xC2\xB7 max " + fmtTemp(d.aussenMax) + "\xC2\xB0");
 }
 
 static void drawEnergy(const Dash& d) {
-  vline(266, Y2, Y3); vline(533, Y2, Y3);
+  card(4, Y2, 258, Y3 - Y2 - 6); card(271, Y2, 258, Y3 - Y2 - 6); card(538, Y2, 258, Y3 - Y2 - 6);
   label(133, Y2 + 26, "Akku Haus"); label(400, Y2 + 26, "PV-Leistung"); label(666, Y2 + 26, "PV heute");
   // Akku: Batteriesymbol + Prozent
-  batteryH(28, Y2 + 52, 64, 36, d.battSoc, "", 6);
+  batteryH(28, Y2 + 50, 64, 36, d.battSoc, "", 6);
   u8g2.setFont(u8g2_font_fub35_tf); txt(112, Y2 + 88, fmt(d.battSoc, 0) + "%");
   valUnitC(400, Y2 + 90, fmtThousands(d.pvW), u8g2_font_fub42_tn, "W", u8g2_font_fub30_tf, 8);
   valUnitC(666, Y2 + 90, fmt(d.pvKwh, 1), u8g2_font_fub42_tn, "kWh", u8g2_font_fub30_tf, 8);
-  hline(Y3);
 }
 
 static void drawCar(const Dash& d) {
   const int xr = 533;
-  vline(xr, Y3, DH);
+  card(4, Y3, 525, DH - Y3 - 4);
   label(xr / 2, Y3 + 22, "Audi Q4 e-tron");
   // Batteriesymbol mit Prozent
   u8g2.setFont(u8g2_font_fub20_tf);
-  batteryH(16, Y3 + 34, 140, 54, d.autoSoc, fmt(d.autoSoc, 0) + "%", 8);
+  batteryH(20, Y3 + 34, 136, 54, d.autoSoc, fmt(d.autoSoc, 0) + "%", 8);
   // Kennzahlen in zwei Spalten
   const int c1 = 186, c2 = 356;
   u8g2.setFont(u8g2_font_courR12_tf); txt(c1, Y3 + 42, "Reichweite"); txt(c2, Y3 + 42, "Ziel");
@@ -147,15 +147,16 @@ static void drawCar(const Dash& d) {
   // Status ueber die ganze Breite unten
   u8g2.setFont(u8g2_font_courR12_tf);
   String st = d.autoText; while (tw(st) > xr - 24 && st.length() > 3) st = st.substring(0, st.length() - 1);
-  txtC(xr / 2, DH - 6, st);
+  txtC(xr / 2 + 2, DH - 12, st);
 }
 
 static void drawRain(const Dash& d) {
-  const int cx = 666;
+  const int cx = 667;
+  card(538, Y3, 258, DH - Y3 - 4);
   label(cx, Y3 + 24, "Regen heute");
   valUnitC(cx, Y3 + 78, fmt(d.regenHeute, 1), u8g2_font_fub42_tn, "mm", u8g2_font_fub25_tf, 8);
-  note(cx, Y3 + 104, "1 Std   " + fmt(d.regen1h, 1) + " mm");
-  note(cx, Y3 + 122, "gestern " + fmt(d.regenGestern, 1) + " mm");
+  note(cx, Y3 + 100, "1 Std   " + fmt(d.regen1h, 1) + " mm");
+  note(cx, Y3 + 118, "gestern " + fmt(d.regenGestern, 1) + " mm");
 }
 
 static void drawDashboard(const Dash& d) {
