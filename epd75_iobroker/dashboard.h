@@ -9,12 +9,10 @@
 #include <math.h>
 
 struct Dash {
-  // Netz
-  float netzW = NAN, einspKwh = NAN, bezugKwh = NAN, spitzeW = NAN;
+  // Zeit (hour < 0 = unbekannt)
+  int hour = -1, minute = 0, mday = 1, mon = 0, wday = 0, year = 2000;
   // Batterie
   float battSoc = NAN;
-  // Haus
-  float hausW = NAN, hausKwh = NAN;
   // PV
   float pvW = NAN, pvKwh = NAN;
   // Temperaturen
@@ -26,7 +24,9 @@ struct Dash {
   float regen1h = NAN, regenHeute = NAN, regenGestern = NAN;
 };
 
-static const int DW = 800, DH = 480;
+static const int DW = 800, DH = 480, HEAD_H = 58;
+static const char* WOCHENTAG[] = {"Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"};
+static const char* MONAT[] = {"Januar","Februar","M\xC3\xA4rz","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"};
 static const uint16_t BLK = GxEPD_BLACK, WHT = GxEPD_WHITE;
 
 // ---------- Formatierung ----------
@@ -89,15 +89,6 @@ static void iconBolt(int x, int y, float f) {                 // ca. 34f x 64f, 
   display.fillTriangle(x + P(18), y + P(24), x + P(32), y + P(24), x + P(24), y + P(38), BLK);
   #undef P
 }
-static void iconHouse(int x, int y) {                          // 64x64
-  display.fillRect(x + 46, y + 4, 8, 16, BLK);                 // Schornstein
-  display.fillRect(x + 10, y + 30, 44, 32, WHT);
-  display.drawRect(x + 10, y + 30, 44, 32, BLK); display.drawRect(x + 11, y + 31, 42, 30, BLK);
-  display.fillRect(x + 18, y + 40, 11, 22, BLK);                // Tuer
-  display.drawRect(x + 35, y + 38, 14, 14, BLK); display.drawRect(x + 36, y + 39, 12, 12, BLK);
-  display.drawFastVLine(x + 42, y + 39, 12, BLK); display.drawFastHLine(x + 36, y + 45, 12, BLK);
-  thickLine(x + 2, y + 32, x + 32, y + 6, 5, BLK); thickLine(x + 32, y + 6, x + 62, y + 32, 5, BLK);   // Dach
-}
 static void iconSunCloud(int x, int y, float f) {              // 64f x 64f
   #define P(a) ((int)((a) * f))
   int sx = x + P(44), sy = y + P(20);
@@ -120,14 +111,6 @@ static void iconHomeSmall(int x, int y) {                      // 28x28
   display.drawRect(x + 5, y + 13, 18, 14, BLK); display.drawRect(x + 6, y + 14, 16, 12, BLK);
   display.fillRect(x + 11, y + 18, 6, 9, BLK);
 }
-static void iconBattery(int x, int y, float soc) {            // 28x54
-  display.fillRect(x + 8, y, 12, 5, BLK);
-  display.drawRoundRect(x, y + 4, 28, 50, 5, BLK); display.drawRoundRect(x + 1, y + 5, 26, 48, 4, BLK);
-  if (!isnan(soc)) {
-    int h = (int)(42 * constrain(soc, 0, 100) / 100.0f); if (h < 3) h = 3;
-    display.fillRoundRect(x + 5, y + 8 + (42 - h) + 1, 18, h, 2, BLK);
-  }
-}
 static void iconDrop(int x, int y) {                           // 22x28
   display.fillCircle(x + 11, y + 18, 8, BLK); display.fillTriangle(x + 11, y, x + 3, y + 15, x + 19, y + 15, BLK);
   display.fillCircle(x + 8, y + 19, 2, WHT);
@@ -139,6 +122,21 @@ static void iconRadiator(int x, int y) {                       // 14x12
 static void iconPlug(int x, int y) {                           // 14x16
   display.fillRect(x + 3, y, 2, 4, BLK); display.fillRect(x + 9, y, 2, 4, BLK);
   display.drawRoundRect(x + 1, y + 4, 12, 7, 3, BLK); display.drawFastVLine(x + 7, y + 11, 5, BLK);
+}
+
+// Liegende Batterie mit Fuellstand; text (optional) wird mittig eingeblendet
+static void batteryH(int x, int y, int w, int h, float soc, const String& text) {
+  float pct = isnan(soc) ? 0 : constrain(soc, 0, 100);
+  display.drawRoundRect(x, y, w, h, 8, BLK); display.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 7, BLK);
+  display.fillRect(x + w, y + h / 2 - 9, 5, 18, BLK);
+  int fw = (int)((w - 10) * pct / 100.0f);
+  if (fw > 0) display.fillRoundRect(x + 5, y + 5, fw, h - 10, 3, BLK);
+  if (text.length()) {
+    bool onFill = pct >= 55;                     // Text weiss auf schwarzer Fuellung
+    u8g2.setForegroundColor(onFill ? WHT : BLK); u8g2.setBackgroundColor(onFill ? BLK : WHT);
+    txtC(x + w / 2, y + h / 2 + 6, text);
+    u8g2.setForegroundColor(BLK); u8g2.setBackgroundColor(WHT);
+  }
 }
 
 // ---------- grosse Temperatur: "10" gross, ",1" klein, Grad-Ring ----------
@@ -165,53 +163,52 @@ static void bigTemp(float t, int x, int base, int maxW) {
 }
 
 // ---------- Teilbereiche ----------
+static void drawHeader(const Dash& d) {
+  display.fillRect(0, 0, DW, HEAD_H, BLK);
+  u8g2.setForegroundColor(WHT); u8g2.setBackgroundColor(BLK);
+  if (d.hour >= 0) {
+    char buf[8]; snprintf(buf, sizeof(buf), "%02d:%02d", d.hour, d.minute);
+    u8g2.setFont(u8g2_font_logisoso38_tn); txt(18, 47, buf);
+    u8g2.setFont(u8g2_font_helvB18_tf);
+    String date = String(WOCHENTAG[d.wday % 7]) + ", " + d.mday + ". " + MONAT[d.mon % 12] + " " + d.year;
+    txtR(DW - 18, 40, date);
+  } else {
+    u8g2.setFont(u8g2_font_helvB18_tf); txt(18, 40, "--:--");
+  }
+  u8g2.setForegroundColor(BLK); u8g2.setBackgroundColor(WHT);
+}
+
 static void drawEnergyCard(const Dash& d) {
-  card(3, 3, DW - 6, 232);
+  const int y0 = HEAD_H + 8, h = 190;                 // Karte 66..256
+  card(4, y0, DW - 8, h);
+  display.drawFastVLine(271, y0 + 16, h - 32, BLK);   // Spaltentrenner
+  display.drawFastVLine(529, y0 + 16, h - 32, BLK);
   String v, u;
+  const int cx1 = 137, cx2 = 400, cx3 = 663;
+  const int iconY = y0 + 14, labelY = y0 + 100, valY = y0 + 170;
 
-  // ---- Netz ----
-  iconBolt(66, 12, 0.85f);
-  u8g2.setFont(u8g2_font_helvB14_tf); txtC(85, 92, "NETZ");
-  u8g2.setFont(u8g2_font_helvR12_tf);
-  arrowUpDown(14, 106, true, BLK);  txt(28, 116, fmt(d.einspKwh, 1) + " kWh eingespeist");
-  arrowUpDown(14, 128, false, BLK); txt(28, 138, fmt(d.bezugKwh, 1) + " kWh gekauft");
-  txt(14, 166, "Spitze " + fmtThousands(d.spitzeW) + " W");
+  // ---- Akku ----
+  batteryH(cx1 - 55, iconY + 4, 110, 52, d.battSoc, "");
+  u8g2.setFont(u8g2_font_helvB14_tf); txtC(cx1, labelY, "AKKU");
+  valUnitC(cx1, valY, fmt(d.battSoc, 0), u8g2_font_logisoso62_tn, "%", u8g2_font_helvB24_tf);
 
-  // ---- Netzleistung (ohne Pfeile) ----
-  bool netzFluss = !isnan(d.netzW) && fabsf(d.netzW) >= 30;
-  fmtPower(fabsf(isnan(d.netzW) ? 0 : d.netzW), v, u);
-  valUnitC(250, 64, v, u8g2_font_logisoso38_tn, u, u8g2_font_helvR18_tf);
-  u8g2.setFont(u8g2_font_helvB12_tf);
-  txtC(250, 88, !netzFluss ? "KEIN FLUSS" : (d.netzW > 0 ? "BEZUG" : "EINSPEISUNG"));
-
-  // ---- Batterie: nur Symbol + Prozent ----
-  iconBattery(204, 134, d.battSoc);
-  valUnitC(268, 176, fmt(d.battSoc, 0), u8g2_font_logisoso30_tn, "%", u8g2_font_helvB18_tf);
-  u8g2.setFont(u8g2_font_helvB12_tf); txtC(250, 126, "BATTERIE");
-
-  // ---- Haus ----
-  iconHouse(373, 8);
-  fmtPower(d.hausW, v, u);
-  valUnitC(405, 126, v, u8g2_font_logisoso42_tn, u, u8g2_font_helvR18_tf);
-  u8g2.setFont(u8g2_font_helvR14_tf); txtC(405, 152, fmt(d.hausKwh, 1) + " kWh heute");
-
-  // ---- PV-Leistung (ohne Pfeile) ----
+  // ---- PV aktuell ----
+  iconSunCloud(cx2 - 32, iconY - 2, 1.0f);
+  u8g2.setFont(u8g2_font_helvB14_tf); txtC(cx2, labelY, "PV-LEISTUNG");
   fmtPower(d.pvW, v, u);
-  valUnitC(553, 64, v, u8g2_font_logisoso38_tn, u, u8g2_font_helvR18_tf);
-  u8g2.setFont(u8g2_font_helvB12_tf); txtC(553, 88, "PV-LEISTUNG");
+  valUnitC(cx2, valY, v, u8g2_font_logisoso62_tn, u, u8g2_font_helvB24_tf);
 
-  // ---- Photovoltaik ----
-  iconSunCloud(683, 6, 1.0f);
-  u8g2.setFont(u8g2_font_helvB12_tf); txtC(713, 92, "PHOTOVOLTAIK");
-  valUnitC(713, 146, fmt(d.pvKwh, 1), u8g2_font_logisoso30_tn, "kWh", u8g2_font_helvB14_tf);
-  u8g2.setFont(u8g2_font_helvR14_tf); txtC(713, 170, "heute");
+  // ---- PV Tagesertrag ----
+  iconBolt(cx3 - 15, iconY, 0.85f);
+  u8g2.setFont(u8g2_font_helvB14_tf); txtC(cx3, labelY, "ERTRAG HEUTE");
+  valUnitC(cx3, valY, fmt(d.pvKwh, 1), u8g2_font_logisoso62_tn, "kWh", u8g2_font_helvB24_tf);
 }
 
 static void drawTempCard(int x, int y, int w, int h, bool aussen, const Dash& d) {
   card(x, y, w, h);
   if (aussen) iconSunCloud(x + 10, y + 8, 0.5f); else iconHomeSmall(x + 12, y + 10);
   u8g2.setFont(u8g2_font_helvB18_tf); txt(x + 50, y + 32, aussen ? "AUSSEN" : "INNEN");
-  bigTemp(aussen ? d.aussen : d.innen, x + 12, y + 160, w - 22);
+  bigTemp(aussen ? d.aussen : d.innen, x + 12, y + 154, w - 22);
   display.drawFastHLine(x + 12, y + h - 42, w - 24, BLK);
   if (aussen) {
     u8g2.setFont(u8g2_font_helvB12_tf);
@@ -230,17 +227,8 @@ static void drawCarCard(int x, int y, int w, int h, const Dash& d) {
   card(x, y, w, h);
   u8g2.setFont(u8g2_font_helvB14_tf); txt(x + 14, y + 28, "Audi Q4 e-tron");
   // Batteriesymbol mit Prozent
-  float pct = isnan(d.autoSoc) ? 0 : constrain(d.autoSoc, 0, 100);
-  int bx = x + 12, by = y + 64, bw = 76, bh = 46;
-  display.drawRoundRect(bx, by, bw, bh, 7, BLK); display.drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 6, BLK);
-  display.fillRect(bx + bw, by + 14, 5, 18, BLK);
-  int fw = (int)((bw - 10) * pct / 100.0f);
-  if (fw > 0) display.fillRoundRect(bx + 5, by + 5, fw, bh - 10, 3, BLK);
   u8g2.setFont(u8g2_font_helvB14_tf);
-  bool onFill = pct >= 55;                       // Text weiss auf schwarzer Fuellung
-  u8g2.setForegroundColor(onFill ? WHT : BLK); u8g2.setBackgroundColor(onFill ? BLK : WHT);
-  txtC(bx + bw / 2, by + bh / 2 + 6, fmt(d.autoSoc, 0) + "%");
-  u8g2.setForegroundColor(BLK); u8g2.setBackgroundColor(WHT);
+  batteryH(x + 12, y + 64, 76, 46, d.autoSoc, fmt(d.autoSoc, 0) + "%");
   // Kennzahlen
   int lx = x + 104, rx = x + w - 10;
   u8g2.setFont(u8g2_font_helvR08_tf); txt(lx, y + 62, "REICHWEITE"); txt(lx, y + 88, "ZIEL"); txt(lx, y + 114, "GELADEN");
@@ -280,10 +268,11 @@ static void drawDashboard(const Dash& d) {
   display.fillScreen(WHT);
   u8g2.begin(display); u8g2.setFontMode(1); u8g2.setFontDirection(0);
   u8g2.setForegroundColor(BLK); u8g2.setBackgroundColor(WHT);
+  drawHeader(d);
   drawEnergyCard(d);
-  const int y = 241, h = 236;
-  drawTempCard(3,   y, 194, h, true,  d);
-  drawTempCard(203, y, 194, h, false, d);
-  drawCarCard (403, y, 235, h, d);
-  drawRainCard(644, y, 153, h, d);
+  const int y = 264, h = 212;
+  drawTempCard(4,   y, 193, h, true,  d);
+  drawTempCard(203, y, 193, h, false, d);
+  drawCarCard (402, y, 236, h, d);
+  drawRainCard(644, y, 152, h, d);
 }

@@ -1,5 +1,5 @@
 /*
-  ioBroker-Energie-Dashboard auf Waveshare 7.5" e-Paper (800x480, S/W, V2)
+  ioBroker-Dashboard auf Waveshare 7.5" e-Paper (800x480, S/W, V2)
   Optik: angelehnt an die ioBroker-VIS (Energiefluss oben, Aussen/Innen/Auto/Regen unten)
 
   Hardware : ESP32 + Waveshare e-Paper ESP32 Driver Board
@@ -26,10 +26,8 @@ U8G2_FOR_ADAFRUIT_GFX u8g2;
 
 // ---------- Datenpunkte (hier an deine ioBroker-Objekt-IDs anpassen) ----------
 enum Key {
-  K_NETZ_W, K_EINSP_KWH, K_BEZUG_KWH, K_SPITZE_W,
   K_BATT_SOC,
-  K_HAUS_W, K_HAUS_KWH,
-  K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert
+  K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert (W aktuell / kWh heute)
   K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF,
   K_AUTO_RANGE, K_AUTO_ZIEL, K_AUTO_GELADEN, K_AUTO_SOC, K_AUTO_TEXT,
   K_REGEN_1H, K_REGEN_HEUTE, K_REGEN_GESTERN,
@@ -37,13 +35,7 @@ enum Key {
 };
 
 const char* IDS[K_COUNT] = {
-  /* K_NETZ_W        */ "javascript.0.energie.netz.leistung",        // + Bezug / - Einspeisung (W)
-  /* K_EINSP_KWH     */ "javascript.0.energie.netz.eingespeist_heute",
-  /* K_BEZUG_KWH     */ "javascript.0.energie.netz.bezogen_heute",
-  /* K_SPITZE_W      */ "javascript.0.energie.netz.spitze_monat",
   /* K_BATT_SOC      */ "javascript.0.energie.batterie.soc",         // %
-  /* K_HAUS_W        */ "javascript.0.energie.haus.verbrauch",
-  /* K_HAUS_KWH      */ "javascript.0.energie.haus.verbrauch_heute",
   /* K_PV_W          */ "javascript.0.energie.pv.leistung"      /* Summe PV1+PV2 */,
   /* K_PV_KWH        */ "javascript.0.energie.pv.gesamt_heute",
   /* K_AUSSEN        */ "javascript.0.wetter.aussen_temp",
@@ -99,9 +91,7 @@ bool fetchData() {
 
 Dash buildDash() {
   Dash d;
-  d.netzW = num[K_NETZ_W]; d.einspKwh = num[K_EINSP_KWH]; d.bezugKwh = num[K_BEZUG_KWH]; d.spitzeW = num[K_SPITZE_W];
   d.battSoc = num[K_BATT_SOC];
-  d.hausW = num[K_HAUS_W]; d.hausKwh = num[K_HAUS_KWH];
   d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
   d.aussen = num[K_AUSSEN]; d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX];
   d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF];
@@ -123,9 +113,15 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   unsigned long t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
-  if (WiFi.status() == WL_CONNECTED) fetchData();   // bei Fehler bleiben die Werte "--"
+  bool haveTime = false; struct tm ti;
+  if (WiFi.status() == WL_CONNECTED) {
+    configTzTime(TZ_INFO, NTP_SERVER);
+    haveTime = getLocalTime(&ti, 5000);
+    fetchData();                                      // bei Fehler bleiben die Werte "--"
+  }
 
   Dash d = buildDash();
+  if (haveTime) { d.hour = ti.tm_hour; d.minute = ti.tm_min; d.mday = ti.tm_mday; d.mon = ti.tm_mon; d.wday = ti.tm_wday; d.year = ti.tm_year + 1900; }
   display.setRotation(0);
   display.setFullWindow();
   display.firstPage();
