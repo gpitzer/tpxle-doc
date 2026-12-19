@@ -156,9 +156,10 @@ static const int Y1 = 84, Y2 = 230, Y3 = 348;    // Oberkanten Temperaturen / En
 static void drawHeader(const Dash& d) {
   char buf[24];
   if (d.hour >= 0) snprintf(buf, sizeof(buf), "%02d:%02d", d.hour, d.minute); else strcpy(buf, "--:--");
-  u8g2.setFont(u8g2_font_fub49_tn); txt(14, 68, buf);
+  card(4, 2, DW - 8, Y1 - 8);                          // Rahmen um Uhrzeit + Datum
+  u8g2.setFont(u8g2_font_fub42_tf); txt(20, 62, buf);   // Uhrzeit und Datum gleich gross
   if (d.hour >= 0) snprintf(buf, sizeof(buf), "%s %d. %s", WT_KURZ[d.wday % 7], d.mday, MON3[d.mon % 12]); else strcpy(buf, "--");
-  u8g2.setFont(u8g2_font_fub30_tf); txtR(DW - 14, 62, buf);
+  u8g2.setFont(u8g2_font_fub42_tf); txtR(DW - 20, 62, buf);
 }
 
 static void drawTemps(const Dash& d) {
