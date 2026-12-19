@@ -29,7 +29,7 @@ enum Key {
   K_NETZ_W, K_EINSP_KWH, K_BEZUG_KWH, K_SPITZE_W,
   K_BATT_W, K_BATT_IN_KWH, K_BATT_OUT_KWH, K_BATT_SOC,
   K_HAUS_W, K_HAUS_KWH,
-  K_PV_W, K_PV1_W, K_PV2_W, K_PV1_KWH, K_PV2_KWH, K_PV_KWH,
+  K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert
   K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF, K_WETTER,
   K_AUTO_RANGE, K_AUTO_ZIEL, K_AUTO_GELADEN, K_AUTO_SOC, K_AUTO_TEXT,
   K_REGEN_1H, K_REGEN_HEUTE, K_REGEN_GESTERN,
@@ -47,11 +47,7 @@ const char* IDS[K_COUNT] = {
   /* K_BATT_SOC      */ "javascript.0.energie.batterie.soc",         // %
   /* K_HAUS_W        */ "javascript.0.energie.haus.verbrauch",
   /* K_HAUS_KWH      */ "javascript.0.energie.haus.verbrauch_heute",
-  /* K_PV_W          */ "javascript.0.energie.pv.leistung",
-  /* K_PV1_W         */ "javascript.0.energie.pv.pv1_leistung",
-  /* K_PV2_W         */ "javascript.0.energie.pv.pv2_leistung",
-  /* K_PV1_KWH       */ "javascript.0.energie.pv.pv1_heute",
-  /* K_PV2_KWH       */ "javascript.0.energie.pv.pv2_heute",
+  /* K_PV_W          */ "javascript.0.energie.pv.leistung"      /* Summe PV1+PV2 */,
   /* K_PV_KWH        */ "javascript.0.energie.pv.gesamt_heute",
   /* K_AUSSEN        */ "javascript.0.wetter.aussen_temp",
   /* K_AUSSEN_MIN    */ "javascript.0.wetter.temp_min",
@@ -110,8 +106,7 @@ Dash buildDash() {
   d.netzW = num[K_NETZ_W]; d.einspKwh = num[K_EINSP_KWH]; d.bezugKwh = num[K_BEZUG_KWH]; d.spitzeW = num[K_SPITZE_W];
   d.battW = num[K_BATT_W]; d.battInKwh = num[K_BATT_IN_KWH]; d.battOutKwh = num[K_BATT_OUT_KWH]; d.battSoc = num[K_BATT_SOC];
   d.hausW = num[K_HAUS_W]; d.hausKwh = num[K_HAUS_KWH];
-  d.pvW = num[K_PV_W]; d.pv1W = num[K_PV1_W]; d.pv2W = num[K_PV2_W];
-  d.pv1Kwh = num[K_PV1_KWH]; d.pv2Kwh = num[K_PV2_KWH]; d.pvKwh = num[K_PV_KWH];
+  d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
   d.aussen = num[K_AUSSEN]; d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX];
   d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF]; d.wetter = str[K_WETTER];
   d.autoRange = num[K_AUTO_RANGE]; d.autoZiel = num[K_AUTO_ZIEL]; d.autoGeladen = num[K_AUTO_GELADEN];

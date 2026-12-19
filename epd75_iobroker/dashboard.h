@@ -16,7 +16,7 @@ struct Dash {
   // Haus
   float hausW = NAN, hausKwh = NAN;
   // PV
-  float pvW = NAN, pv1W = NAN, pv2W = NAN, pv1Kwh = NAN, pv2Kwh = NAN, pvKwh = NAN;
+  float pvW = NAN, pvKwh = NAN;
   // Temperaturen
   float aussen = NAN, aussenMin = NAN, aussenMax = NAN, innen = NAN, vorlauf = NAN;
   String wetter;
@@ -205,9 +205,6 @@ static void drawEnergyCard(const Dash& d) {
   arrowUpDown(172, 176, false, BLK); txt(186, 186, fmt(d.battOutKwh, 2) + " kWh");
   iconBattery(268, 120, d.battSoc);
   u8g2.setFont(u8g2_font_helvB14_tf); txtC(282, 196, fmt(d.battSoc, 0) + " %");
-  // Batterie -> Haus (diagonal)
-  for (int i = 0; i < 3; i++) { int px = 306 + i * 10, py = 150 - i * 10; thickLine(px, py + 6, px + 6, py, 2, BLK); thickLine(px, py + 6, px + 6, py + 10, 2, BLK); }
-
   // ---- Haus ----
   iconHouse(373, 8);
   fmtPower(d.hausW, v, u);
@@ -218,17 +215,13 @@ static void drawEnergyCard(const Dash& d) {
   chevrons(478, 628, 36, false, 6, !isnan(d.pvW) && d.pvW >= 30);
   fmtPower(d.pvW, v, u);
   valUnitC(553, 86, v, u8g2_font_logisoso30_tn, u, u8g2_font_helvR14_tf);
-  u8g2.setFont(u8g2_font_helvB10_tf);
-  txtC(553, 106, "PV1 " + fmt(d.pv1W, 0) + " W \xC2\xB7 PV2 " + fmt(d.pv2W, 0) + " W");
+  u8g2.setFont(u8g2_font_helvB12_tf); txtC(553, 106, "PV-ERTRAG");
 
   // ---- Photovoltaik ----
   iconSunCloud(683, 6, 1.0f);
   u8g2.setFont(u8g2_font_helvB12_tf); txtC(713, 92, "PHOTOVOLTAIK");
-  u8g2.setFont(u8g2_font_helvR14_tf);
-  txt(642, 120, "PV 1"); txtR(786, 120, fmt(d.pv1Kwh, 1) + " kWh");
-  txt(642, 144, "PV 2"); txtR(786, 144, fmt(d.pv2Kwh, 1) + " kWh");
-  u8g2.setFont(u8g2_font_helvB14_tf);
-  txt(642, 172, "Gesamt"); txtR(786, 172, fmt(d.pvKwh, 1) + " kWh");
+  valUnitC(713, 146, fmt(d.pvKwh, 1), u8g2_font_logisoso30_tn, "kWh", u8g2_font_helvB14_tf);
+  u8g2.setFont(u8g2_font_helvR14_tf); txtC(713, 170, "heute");
 }
 
 static void drawTempCard(int x, int y, int w, int h, bool aussen, const Dash& d) {
