@@ -12,14 +12,13 @@ struct Dash {
   // Netz
   float netzW = NAN, einspKwh = NAN, bezugKwh = NAN, spitzeW = NAN;
   // Batterie
-  float battW = NAN, battInKwh = NAN, battOutKwh = NAN, battSoc = NAN;
+  float battSoc = NAN;
   // Haus
   float hausW = NAN, hausKwh = NAN;
   // PV
   float pvW = NAN, pvKwh = NAN;
   // Temperaturen
   float aussen = NAN, aussenMin = NAN, aussenMax = NAN, innen = NAN, vorlauf = NAN;
-  String wetter;
   // Auto
   float autoRange = NAN, autoZiel = NAN, autoGeladen = NAN, autoSoc = NAN;
   String autoText;
@@ -75,16 +74,6 @@ static void arrowUpDown(int x, int y, bool up, uint16_t c) {   // 9x11 Pfeil
   display.drawFastVLine(x + 4, y + 1, 10, c); display.drawFastVLine(x + 5, y + 1, 10, c);
   if (up) display.fillTriangle(x, y + 5, x + 9, y + 5, x + 4, y, c);
   else    display.fillTriangle(x, y + 6, x + 9, y + 6, x + 4, y + 11, c);
-}
-// Pfeilkette >>>> bzw. <<<<  (aktiv = dick, sonst duenn)
-static void chevrons(int x0, int x1, int y, bool right, int n, bool active) {
-  int step = (x1 - x0) / n;
-  for (int i = 0; i < n; i++) {
-    int cx = x0 + step / 2 + i * step;
-    int a = right ? cx - 5 : cx + 5, b = right ? cx + 5 : cx - 5;
-    if (active) { thickLine(a, y - 11, b, y, 3, BLK); thickLine(b, y, a, y + 11, 3, BLK); }
-    else        { display.drawLine(a, y - 11, b, y, BLK); display.drawLine(b, y, a, y + 11, BLK); }
-  }
 }
 static void card(int x, int y, int w, int h) {
   display.drawRoundRect(x, y, w, h, 14, BLK);
@@ -188,34 +177,28 @@ static void drawEnergyCard(const Dash& d) {
   arrowUpDown(14, 128, false, BLK); txt(28, 138, fmt(d.bezugKwh, 1) + " kWh gekauft");
   txt(14, 166, "Spitze " + fmtThousands(d.spitzeW) + " W");
 
-  // ---- Netz <-> Haus (mit Batterie darunter) ----
+  // ---- Netzleistung (ohne Pfeile) ----
   bool netzFluss = !isnan(d.netzW) && fabsf(d.netzW) >= 30;
-  chevrons(172, 330, 36, d.netzW >= 0, 7, netzFluss);
   fmtPower(fabsf(isnan(d.netzW) ? 0 : d.netzW), v, u);
-  valUnitC(250, 86, v, u8g2_font_logisoso30_tn, u, u8g2_font_helvR14_tf);
+  valUnitC(250, 64, v, u8g2_font_logisoso38_tn, u, u8g2_font_helvR18_tf);
   u8g2.setFont(u8g2_font_helvB12_tf);
-  txtC(250, 106, !netzFluss ? "KEIN FLUSS" : (d.netzW > 0 ? "BEZUG" : "EINSPEISUNG"));
+  txtC(250, 88, !netzFluss ? "KEIN FLUSS" : (d.netzW > 0 ? "BEZUG" : "EINSPEISUNG"));
 
-  // Batterie
-  fmtPower(fabsf(isnan(d.battW) ? 0 : d.battW), v, u);
-  u8g2.setFont(u8g2_font_logisoso24_tn); txt(172, 144, v);
-  int bw = tw(v); u8g2.setFont(u8g2_font_helvR14_tf); txt(172 + bw + 4, 144, u);
-  u8g2.setFont(u8g2_font_helvR12_tf);
-  arrowUpDown(172, 156, true, BLK);  txt(186, 166, fmt(d.battInKwh, 2) + " kWh");
-  arrowUpDown(172, 176, false, BLK); txt(186, 186, fmt(d.battOutKwh, 2) + " kWh");
-  iconBattery(268, 120, d.battSoc);
-  u8g2.setFont(u8g2_font_helvB14_tf); txtC(282, 196, fmt(d.battSoc, 0) + " %");
+  // ---- Batterie: nur Symbol + Prozent ----
+  iconBattery(204, 134, d.battSoc);
+  valUnitC(268, 176, fmt(d.battSoc, 0), u8g2_font_logisoso30_tn, "%", u8g2_font_helvB18_tf);
+  u8g2.setFont(u8g2_font_helvB12_tf); txtC(250, 126, "BATTERIE");
+
   // ---- Haus ----
   iconHouse(373, 8);
   fmtPower(d.hausW, v, u);
   valUnitC(405, 126, v, u8g2_font_logisoso42_tn, u, u8g2_font_helvR18_tf);
   u8g2.setFont(u8g2_font_helvR14_tf); txtC(405, 152, fmt(d.hausKwh, 1) + " kWh heute");
 
-  // ---- PV -> Haus ----
-  chevrons(478, 628, 36, false, 6, !isnan(d.pvW) && d.pvW >= 30);
+  // ---- PV-Leistung (ohne Pfeile) ----
   fmtPower(d.pvW, v, u);
-  valUnitC(553, 86, v, u8g2_font_logisoso30_tn, u, u8g2_font_helvR14_tf);
-  u8g2.setFont(u8g2_font_helvB12_tf); txtC(553, 106, "PV-ERTRAG");
+  valUnitC(553, 64, v, u8g2_font_logisoso38_tn, u, u8g2_font_helvR18_tf);
+  u8g2.setFont(u8g2_font_helvB12_tf); txtC(553, 88, "PV-LEISTUNG");
 
   // ---- Photovoltaik ----
   iconSunCloud(683, 6, 1.0f);
@@ -231,7 +214,6 @@ static void drawTempCard(int x, int y, int w, int h, bool aussen, const Dash& d)
   bigTemp(aussen ? d.aussen : d.innen, x + 12, y + 160, w - 22);
   display.drawFastHLine(x + 12, y + h - 42, w - 24, BLK);
   if (aussen) {
-    u8g2.setFont(u8g2_font_helvR12_tf); txt(x + 12, y + h - 14, d.wetter);
     u8g2.setFont(u8g2_font_helvB12_tf);
     String mx = fmt(d.aussenMax, 0) + "\xC2\xB0", mn = fmt(d.aussenMin, 0) + "\xC2\xB0";
     int rx = x + w - 12;
@@ -247,16 +229,20 @@ static void drawTempCard(int x, int y, int w, int h, bool aussen, const Dash& d)
 static void drawCarCard(int x, int y, int w, int h, const Dash& d) {
   card(x, y, w, h);
   u8g2.setFont(u8g2_font_helvB14_tf); txt(x + 14, y + 28, "Audi Q4 e-tron");
-  // Ring
-  int cx = x + 46, cy = y + 88;
-  display.drawCircle(cx, cy, 32, BLK); display.drawCircle(cx, cy, 25, BLK);
+  // Batteriesymbol mit Prozent
   float pct = isnan(d.autoSoc) ? 0 : constrain(d.autoSoc, 0, 100);
-  for (float a = -90; a < -90 + 360.0f * pct / 100.0f; a += 1.5f) {
-    float r = a * PI / 180.0f; display.fillCircle(cx + 28.5f * cos(r), cy + 28.5f * sin(r), 3, BLK);
-  }
-  u8g2.setFont(u8g2_font_helvB12_tf); txtC(cx, cy + 5, fmt(d.autoSoc, 0) + "%");
+  int bx = x + 12, by = y + 64, bw = 76, bh = 46;
+  display.drawRoundRect(bx, by, bw, bh, 7, BLK); display.drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 6, BLK);
+  display.fillRect(bx + bw, by + 14, 5, 18, BLK);
+  int fw = (int)((bw - 10) * pct / 100.0f);
+  if (fw > 0) display.fillRoundRect(bx + 5, by + 5, fw, bh - 10, 3, BLK);
+  u8g2.setFont(u8g2_font_helvB14_tf);
+  bool onFill = pct >= 55;                       // Text weiss auf schwarzer Fuellung
+  u8g2.setForegroundColor(onFill ? WHT : BLK); u8g2.setBackgroundColor(onFill ? BLK : WHT);
+  txtC(bx + bw / 2, by + bh / 2 + 6, fmt(d.autoSoc, 0) + "%");
+  u8g2.setForegroundColor(BLK); u8g2.setBackgroundColor(WHT);
   // Kennzahlen
-  int lx = x + 90, rx = x + w - 10;
+  int lx = x + 104, rx = x + w - 10;
   u8g2.setFont(u8g2_font_helvR08_tf); txt(lx, y + 62, "REICHWEITE"); txt(lx, y + 88, "ZIEL"); txt(lx, y + 114, "GELADEN");
   u8g2.setFont(u8g2_font_helvB12_tf);
   txtR(rx, y + 78, fmt(d.autoRange, 0) + " km"); txtR(rx, y + 104, fmt(d.autoZiel, 0) + " %"); txtR(rx, y + 130, fmt(d.autoGeladen, 1) + " kWh");

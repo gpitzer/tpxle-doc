@@ -27,10 +27,10 @@ U8G2_FOR_ADAFRUIT_GFX u8g2;
 // ---------- Datenpunkte (hier an deine ioBroker-Objekt-IDs anpassen) ----------
 enum Key {
   K_NETZ_W, K_EINSP_KWH, K_BEZUG_KWH, K_SPITZE_W,
-  K_BATT_W, K_BATT_IN_KWH, K_BATT_OUT_KWH, K_BATT_SOC,
+  K_BATT_SOC,
   K_HAUS_W, K_HAUS_KWH,
   K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert
-  K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF, K_WETTER,
+  K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF,
   K_AUTO_RANGE, K_AUTO_ZIEL, K_AUTO_GELADEN, K_AUTO_SOC, K_AUTO_TEXT,
   K_REGEN_1H, K_REGEN_HEUTE, K_REGEN_GESTERN,
   K_COUNT
@@ -41,9 +41,6 @@ const char* IDS[K_COUNT] = {
   /* K_EINSP_KWH     */ "javascript.0.energie.netz.eingespeist_heute",
   /* K_BEZUG_KWH     */ "javascript.0.energie.netz.bezogen_heute",
   /* K_SPITZE_W      */ "javascript.0.energie.netz.spitze_monat",
-  /* K_BATT_W        */ "javascript.0.energie.batterie.leistung",    // W
-  /* K_BATT_IN_KWH   */ "javascript.0.energie.batterie.geladen_heute",
-  /* K_BATT_OUT_KWH  */ "javascript.0.energie.batterie.entladen_heute",
   /* K_BATT_SOC      */ "javascript.0.energie.batterie.soc",         // %
   /* K_HAUS_W        */ "javascript.0.energie.haus.verbrauch",
   /* K_HAUS_KWH      */ "javascript.0.energie.haus.verbrauch_heute",
@@ -54,7 +51,6 @@ const char* IDS[K_COUNT] = {
   /* K_AUSSEN_MAX    */ "javascript.0.wetter.temp_max",
   /* K_INNEN         */ "javascript.0.haus.innen_temp",
   /* K_VORLAUF       */ "javascript.0.heizung.vorlauf",
-  /* K_WETTER        */ "javascript.0.wetter.text",                  // Text, z.B. "teils bewölkt"
   /* K_AUTO_RANGE    */ "javascript.0.auto.reichweite",              // km
   /* K_AUTO_ZIEL     */ "javascript.0.auto.ladeziel",                // %
   /* K_AUTO_GELADEN  */ "javascript.0.auto.geladen_kwh",
@@ -64,7 +60,7 @@ const char* IDS[K_COUNT] = {
   /* K_REGEN_HEUTE   */ "javascript.0.wetter.regen_heute",
   /* K_REGEN_GESTERN */ "javascript.0.wetter.regen_gestern",
 };
-inline bool isText(int k) { return k == K_WETTER || k == K_AUTO_TEXT; }
+inline bool isText(int k) { return k == K_AUTO_TEXT; }
 
 float  num[K_COUNT];
 String str[K_COUNT];
@@ -104,11 +100,11 @@ bool fetchData() {
 Dash buildDash() {
   Dash d;
   d.netzW = num[K_NETZ_W]; d.einspKwh = num[K_EINSP_KWH]; d.bezugKwh = num[K_BEZUG_KWH]; d.spitzeW = num[K_SPITZE_W];
-  d.battW = num[K_BATT_W]; d.battInKwh = num[K_BATT_IN_KWH]; d.battOutKwh = num[K_BATT_OUT_KWH]; d.battSoc = num[K_BATT_SOC];
+  d.battSoc = num[K_BATT_SOC];
   d.hausW = num[K_HAUS_W]; d.hausKwh = num[K_HAUS_KWH];
   d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
   d.aussen = num[K_AUSSEN]; d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX];
-  d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF]; d.wetter = str[K_WETTER];
+  d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF];
   d.autoRange = num[K_AUTO_RANGE]; d.autoZiel = num[K_AUTO_ZIEL]; d.autoGeladen = num[K_AUTO_GELADEN];
   d.autoSoc = num[K_AUTO_SOC]; d.autoText = str[K_AUTO_TEXT];
   d.regen1h = num[K_REGEN_1H]; d.regenHeute = num[K_REGEN_HEUTE]; d.regenGestern = num[K_REGEN_GESTERN];
