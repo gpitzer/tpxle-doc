@@ -11,6 +11,7 @@
   GxEPD_BLACK / GxEPD_WHITE.
 */
 #include <math.h>
+#include "car_icon.h"
 
 struct Dash {
   int hour = -1, minute = 0, mday = 1, mon = 0, wday = 0, year = 2000;   // hour < 0 = unbekannt
@@ -92,6 +93,22 @@ static void batteryH(int x, int y, int w, int h, float soc, const String& text, 
   }
 }
 
+// Auto-Silhouette als Akku: Kontur + Fuellung von links bis Ladestand, Prozent mittig
+static inline bool bmpPx(const uint8_t* b, int x, int y) { return pgm_read_byte(b + y * ((CAR_W + 7) / 8) + x / 8) & (0x80 >> (x & 7)); }
+static void carBattery(int x, int y, float soc, const String& text) {
+  float pct = isnan(soc) ? 0 : constrain(soc, 0, 100);
+  int fx = CAR_X0 + (int)((CAR_X1 - CAR_X0 + 1) * pct / 100.0f);
+  for (int yy = 0; yy < CAR_H; yy++)
+    for (int xx = 0; xx < CAR_W; xx++)
+      if (bmpPx(CAR_OUTLINE, xx, yy) || (xx < fx && bmpPx(CAR_MASK, xx, yy))) display.drawPixel(x + xx, y + yy, BLK);
+  if (text.length()) {                                     // weisses Schild in der Wagenmitte
+    int asc = u8g2.getFontAscent(), lw = tw(text) + 12, lh = asc + 10;
+    int lx = x + CAR_W / 2 - lw / 2, ly = y + CAR_H * 45 / 100 - lh / 2;
+    display.fillRoundRect(lx, ly, lw, lh, 5, WHT); display.drawRoundRect(lx, ly, lw, lh, 5, BLK);
+    txtC(x + CAR_W / 2, ly + 5 + asc, text);
+  }
+}
+
 // ---------- Raster ----------
 // Abgerundete Karte mit doppelter Linie (wie in den Entwuerfen)
 static void card(int x, int y, int w, int h) {
@@ -134,11 +151,11 @@ static void drawCar(const Dash& d) {
   const int xr = 533;
   card(4, Y3, 525, DH - Y3 - 4);
   label(xr / 2, Y3 + 22, "Audi Q4 e-tron");
-  // Batteriesymbol mit Prozent
-  u8g2.setFont(u8g2_font_fub20_tf);
-  batteryH(20, Y3 + 34, 136, 54, d.autoSoc, fmt(d.autoSoc, 0) + "%", 8);
+  // Auto-Silhouette als Akkusymbol mit Prozent
+  u8g2.setFont(u8g2_font_fub17_tf);
+  carBattery(14, Y3 + 34, d.autoSoc, fmt(d.autoSoc, 0) + "%");
   // Kennzahlen in zwei Spalten
-  const int c1 = 186, c2 = 356;
+  const int c1 = 192, c2 = 362;
   u8g2.setFont(u8g2_font_courR12_tf); txt(c1, Y3 + 42, "Reichweite"); txt(c2, Y3 + 42, "Ziel");
   u8g2.setFont(u8g2_font_fub17_tf);   txt(c1, Y3 + 64, fmt(d.autoRange, 0) + " km"); txt(c2, Y3 + 64, fmt(d.autoZiel, 0) + " %");
   u8g2.setFont(u8g2_font_courR12_tf); txt(c1, Y3 + 84, "Geladen"); txt(c2, Y3 + 84, "Ladeleistung");
