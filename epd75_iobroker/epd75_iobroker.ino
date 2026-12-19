@@ -1,138 +1,232 @@
 /*
-  ioBroker-Dashboard auf Waveshare 7.5" e-Paper (800x480, S/W, V2)
-  Optik: Stil des 4,26"-Displays (Raster, Courier-Labels, fette Werte)
-         mit den Inhalten aus Entwurf 4 (Temperaturen, Akku/PV, Audi, Regen)
+  ioBroker-Dashboard auf Waveshare 7.5" e-Paper (800x480, S/W, V2) - MQTT
+  Hardware : Waveshare Universal e-Paper Raw Panel Driver Board (ESP32)
+             + 7.5inch E-Ink Raw Panel 800x480 (V2)
+  Libraries: GxEPD2, U8g2_for_Adafruit_GFX, PubSubClient
+             (ArduinoOTA, ESPmDNS, WiFi sind im ESP32-Core enthalten)
+  Dateien  : config.h (WLAN/MQTT/OTA/Refresh/Pins), dashboard.h (Zeichnen), car_icon.h
 
-  Hardware : ESP32 + Waveshare e-Paper ESP32 Driver Board
-  Libraries: GxEPD2, U8g2_for_Adafruit_GFX, ArduinoJson (v7)
-  Daten    : ioBroker Adapter "simple-api"  ->  GET /getBulk/<id1>,<id2>,...
-  Dateien  : config.h (WLAN/Server/Pins), dashboard.h (Zeichnen)
-
-  Fuer das 4.26"-Display (ebenfalls 800x480) nur die Display-Klasse tauschen:
-    GxEPD2_426_GDEQ0426T82
+  Gleiche Bedingungen wie beim 4,26"-Display:
+   - Daten per MQTT (Broker 192.168.2.9:1883, ohne Anmeldung), Geraet bleibt wach
+   - nach dem MQTT-Verbinden 3 s warten, damit retained Werte ankommen
+   - Vollrefresh (Panel wird zuerst geloescht, kein Ghosting) alle 2 h ab 07:00
+   - Schnell-Refresh (ganzer Bildschirm, schnelle Wellenform):
+       tagsueber (07-22 Uhr) fruehestens alle 2 min, wenn sich Akku (Haus/Auto/Ziel),
+       Temperatur oder Ladeleistung geaendert hat, sonst alle 5 min;
+       nachts alle 5 min
+   - PV-Leistung und die uebrigen Werte loesen KEINEN frueheren Refresh aus
+   - OTA-Update per WLAN (ArduinoOTA)
 */
 #include <WiFi.h>
-#include <HTTPClient.h>
-#include <ArduinoJson.h>
+#include <PubSubClient.h>
+#include <ESPmDNS.h>
+#include <ArduinoOTA.h>
 #include <SPI.h>
 #include <time.h>
 #include <GxEPD2_BW.h>
 #include <U8g2_for_Adafruit_GFX.h>
 #include "config.h"
 
-GxEPD2_BW<GxEPD2_750_T7, GxEPD2_750_T7::HEIGHT / 4> display(GxEPD2_750_T7(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
+// 7.5" V2 (GDEW075T7 / UC8179), voller Puffer im RAM -> ein Durchlauf pro Refresh
+GxEPD2_BW<GxEPD2_750_T7, GxEPD2_750_T7::HEIGHT> display(GxEPD2_750_T7(EPD_CS, EPD_DC, EPD_RST, EPD_BUSY));
 U8G2_FOR_ADAFRUIT_GFX u8g2;
 
 #include "dashboard.h"
 
-// ---------- Datenpunkte (hier an deine ioBroker-Objekt-IDs anpassen) ----------
+// ---------- MQTT-Topics ----------
+// trig = true: Aenderung loest tagsueber einen Refresh nach fruehestens 2 min aus
+// Leeres Topic "" = wird nicht abonniert, Feld zeigt "--"
 enum Key {
-  K_BATT_SOC,
-  K_PV_W, K_PV_KWH,   // PV1+PV2 bereits summiert (W aktuell / kWh heute)
-  K_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_INNEN, K_VORLAUF,
-  K_AUTO_SOC, K_AUTO_RANGE, K_AUTO_ZIEL, K_AUTO_GELADEN, K_AUTO_LADE_W, K_AUTO_TEXT,
+  K_TEMP_INNEN, K_TEMP_AUSSEN, K_AUSSEN_MIN, K_AUSSEN_MAX, K_VORLAUF,
+  K_HAUS_AKKU, K_PV_W, K_PV_KWH,
+  K_AUTO_SOC, K_AUTO_ZIEL, K_LADELEISTUNG, K_AUTO_RANGE, K_AUTO_GELADEN, K_AUTO_TEXT,
   K_REGEN_1H, K_REGEN_HEUTE, K_REGEN_GESTERN,
   K_COUNT
 };
-
-const char* IDS[K_COUNT] = {
-  /* K_BATT_SOC      */ "javascript.0.energie.batterie.soc",         // %
-  /* K_PV_W          */ "javascript.0.energie.pv.leistung",          // W, Summe PV1+PV2
-  /* K_PV_KWH        */ "javascript.0.energie.pv.gesamt_heute",      // kWh heute
-  /* K_AUSSEN        */ "javascript.0.wetter.aussen_temp",
-  /* K_AUSSEN_MIN    */ "javascript.0.wetter.temp_min",
-  /* K_AUSSEN_MAX    */ "javascript.0.wetter.temp_max",
-  /* K_INNEN         */ "javascript.0.haus.innen_temp",
-  /* K_VORLAUF       */ "javascript.0.heizung.vorlauf",
-  /* K_AUTO_SOC      */ "javascript.0.auto.soc",                     // %
-  /* K_AUTO_RANGE    */ "javascript.0.auto.reichweite",              // km
-  /* K_AUTO_ZIEL     */ "javascript.0.auto.ladeziel",                // %
-  /* K_AUTO_GELADEN  */ "javascript.0.auto.geladen_kwh",
-  /* K_AUTO_LADE_W   */ "javascript.0.auto.ladeleistung",            // W
-  /* K_AUTO_TEXT     */ "javascript.0.auto.status_text",             // Text
-  /* K_REGEN_1H      */ "javascript.0.wetter.regen_1h",              // mm
-  /* K_REGEN_HEUTE   */ "javascript.0.wetter.regen_heute",
-  /* K_REGEN_GESTERN */ "javascript.0.wetter.regen_gestern",
+struct Topic { const char* topic; bool trig; float faktor; int dez; };   // dez = Rundung fuer den Aenderungsvergleich
+const Topic TOPICS[K_COUNT] = {
+  /* K_TEMP_INNEN    */ {"temperatur/Innen",                        true,  1,    1},
+  /* K_TEMP_AUSSEN   */ {"temperatur/Aussen",                       true,  1,    1},
+  /* K_AUSSEN_MIN    */ {"",  /* TODO z.B. "temperatur/Aussen_min" */ false, 1,   0},
+  /* K_AUSSEN_MAX    */ {"",  /* TODO z.B. "temperatur/Aussen_max" */ false, 1,   0},
+  /* K_VORLAUF       */ {"",  /* TODO z.B. "heizung/Vorlauf"       */ false, 1,   1},
+  /* K_HAUS_AKKU     */ {"Strom/Speicher",                          true,  1,    0},   // %
+  /* K_PV_W          */ {"Strom/PV_Leistung_gesamt",                false, 1,    0},   // W
+  /* K_PV_KWH        */ {"Strom/PV_Erzeugung_heute",                false, 1,    1},   // kWh
+  /* K_AUTO_SOC      */ {"Audi/SOC",                                true,  1,    0},   // %
+  /* K_AUTO_ZIEL     */ {"Audi/targetSoc",                          true,  1,    0},   // %
+  /* K_LADELEISTUNG  */ {"solaranzeige/go-e/go-e.0.energy.power",   true,  1000, -2},  // kW -> W, Vergleich auf 0,1 kW
+  /* K_AUTO_RANGE    */ {"",  /* TODO z.B. "Audi/range"            */ false, 1,   0},   // km
+  /* K_AUTO_GELADEN  */ {"",  /* TODO geladene kWh                 */ false, 1,   1},   // kWh
+  /* K_AUTO_TEXT     */ {"",  /* TODO Statustext                   */ false, 1,   0},   // Text
+  /* K_REGEN_1H      */ {"",  /* TODO z.B. "wetter/Regen_1h"       */ false, 1,   1},   // mm
+  /* K_REGEN_HEUTE   */ {"",  /* TODO                              */ false, 1,   1},
+  /* K_REGEN_GESTERN */ {"",  /* TODO                              */ false, 1,   1},
 };
 inline bool isText(int k) { return k == K_AUTO_TEXT; }
 
 float  num[K_COUNT];
-String str[K_COUNT];
+String txtVal;
+bool   geaendert = false;          // seit dem letzten Refresh hat sich ein Trigger-Wert geaendert
 
-// ---------- Daten holen ----------
-bool fetchData() {
-  String url = String("http://") + IOB_HOST + ":" + IOB_PORT + "/getBulk/";
-  for (int i = 0; i < K_COUNT; i++) { if (i) url += ","; url += IDS[i]; }
+// ---------- Globale Objekte ----------
+WiFiClient   wifiClient;
+PubSubClient mqttClient(wifiClient);
+unsigned long lastRefreshMs = 0;
+int lastFullRefreshSlot = -1;
 
-  HTTPClient http;
-  http.setTimeout(8000);
-  if (!http.begin(url)) return false;
-  int code = http.GET();
-  if (code != 200) { Serial.printf("HTTP %d\n", code); http.end(); return false; }
+// Laufende Nummer des Vollrefresh-Zeitfensters (aendert sich alle 2 h ab 07:00)
+int vollrefreshSlot(const struct tm& ti) {
+  return (ti.tm_yday * 24 + ti.tm_hour + (VOLLREFRESH_ALLE_STUNDEN - (VOLLREFRESH_START_STUNDE % VOLLREFRESH_ALLE_STUNDEN)) % VOLLREFRESH_ALLE_STUNDEN) / VOLLREFRESH_ALLE_STUNDEN;
+}
+bool istNachtzeit(const struct tm& ti) { return ti.tm_hour >= NACHT_START_STUNDE || ti.tm_hour < NACHT_END_STUNDE; }
 
-  JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream());
-  http.end();
-  if (err) { Serial.println(err.c_str()); return false; }
+static float runden(float v, int dez) { float p = powf(10.0f, (float)dez); return roundf(v * p) / p; }
 
-  for (int i = 0; i < K_COUNT; i++) { num[i] = NAN; str[i] = ""; }
-  for (JsonObjectConst o : doc.as<JsonArrayConst>()) {
-    const char* id = o["id"] | "";
-    for (int i = 0; i < K_COUNT; i++) {
-      if (strcmp(id, IDS[i]) != 0) continue;
-      JsonVariantConst v = o["val"];
-      if (v.isNull()) break;
-      if (isText(i)) str[i] = v.as<String>();
-      else if (v.is<bool>()) num[i] = v.as<bool>() ? 1.0f : 0.0f;
-      else num[i] = v.as<float>();
-      break;
+// ---------- MQTT ----------
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  char buf[96];
+  unsigned int n = length < sizeof(buf) - 1 ? length : sizeof(buf) - 1;
+  memcpy(buf, payload, n); buf[n] = '\0';
+  for (int k = 0; k < K_COUNT; k++) {
+    if (!TOPICS[k].topic[0] || strcmp(topic, TOPICS[k].topic) != 0) continue;
+    if (isText(k)) {
+      if (!(txtVal == buf)) { txtVal = buf; if (TOPICS[k].trig) geaendert = true; }
+    } else {
+      float f = atof(buf) * TOPICS[k].faktor;
+      if (TOPICS[k].trig && (isnan(num[k]) || runden(f, TOPICS[k].dez) != runden(num[k], TOPICS[k].dez))) geaendert = true;
+      num[k] = f;
     }
+    break;
   }
-  return true;
 }
 
+void connectWiFi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(OTA_HOSTNAME);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  Serial.print("Verbinde mit WLAN");
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  Serial.print("\nIP-Adresse: "); Serial.println(WiFi.localIP());
+}
+
+void connectMQTT() {
+  while (!mqttClient.connected()) {
+    if (WiFi.status() != WL_CONNECTED) connectWiFi();
+    Serial.print("Verbinde mit MQTT...");
+    String clientId = String(OTA_HOSTNAME) + "-" + String((uint32_t)ESP.getEfuseMac(), HEX);
+    if (mqttClient.connect(clientId.c_str())) {
+      Serial.println("verbunden");
+      for (int k = 0; k < K_COUNT; k++) if (TOPICS[k].topic[0]) mqttClient.subscribe(TOPICS[k].topic);
+    } else {
+      Serial.printf("fehlgeschlagen, rc=%d - neuer Versuch in 5s\n", mqttClient.state());
+      unsigned long t0 = millis();
+      while (millis() - t0 < 5000) { ArduinoOTA.handle(); delay(50); }   // OTA bleibt erreichbar
+    }
+  }
+}
+
+void setupOTA() {
+  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() { Serial.println("OTA-Update gestartet"); });
+  ArduinoOTA.onEnd([]() { Serial.println("OTA-Update abgeschlossen"); });
+  ArduinoOTA.onProgress([](unsigned int p, unsigned int t) { Serial.printf("OTA Fortschritt: %u%%\r", (p * 100) / t); });
+  ArduinoOTA.onError([](ota_error_t e) { Serial.printf("OTA-Fehler [%u]\n", e); });
+  ArduinoOTA.begin();
+  Serial.printf("OTA bereit unter: %s\n", OTA_HOSTNAME);
+}
+
+// ---------- Anzeige ----------
 Dash buildDash() {
   Dash d;
-  d.battSoc = num[K_BATT_SOC];
-  d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
-  d.aussen = num[K_AUSSEN]; d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX];
-  d.innen = num[K_INNEN]; d.vorlauf = num[K_VORLAUF];
-  d.autoSoc = num[K_AUTO_SOC]; d.autoRange = num[K_AUTO_RANGE]; d.autoZiel = num[K_AUTO_ZIEL];
-  d.autoGeladen = num[K_AUTO_GELADEN]; d.autoLadeW = num[K_AUTO_LADE_W]; d.autoText = str[K_AUTO_TEXT];
+  struct tm ti;
+  if (getLocalTime(&ti, 100)) { d.hour = ti.tm_hour; d.minute = ti.tm_min; d.mday = ti.tm_mday; d.mon = ti.tm_mon; d.wday = ti.tm_wday; d.year = ti.tm_year + 1900; }
+  d.innen = num[K_TEMP_INNEN]; d.aussen = num[K_TEMP_AUSSEN];
+  d.aussenMin = num[K_AUSSEN_MIN]; d.aussenMax = num[K_AUSSEN_MAX]; d.vorlauf = num[K_VORLAUF];
+  d.battSoc = num[K_HAUS_AKKU]; d.pvW = num[K_PV_W]; d.pvKwh = num[K_PV_KWH];
+  d.autoSoc = num[K_AUTO_SOC]; d.autoZiel = num[K_AUTO_ZIEL]; d.autoLadeW = num[K_LADELEISTUNG];
+  d.autoRange = num[K_AUTO_RANGE]; d.autoGeladen = num[K_AUTO_GELADEN]; d.autoText = txtVal;
   d.regen1h = num[K_REGEN_1H]; d.regenHeute = num[K_REGEN_HEUTE]; d.regenGestern = num[K_REGEN_GESTERN];
   return d;
 }
 
-// ---------- Setup ----------
-void setup() {
-  Serial.begin(115200);
-  for (int i = 0; i < K_COUNT; i++) num[i] = NAN;
-
-  SPI.begin(EPD_SCK, EPD_MISO, EPD_MOSI, EPD_CS);
-  display.init(115200, true, 2, false);
-
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  unsigned long t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
-  bool haveTime = false; struct tm ti;
-  if (WiFi.status() == WL_CONNECTED) {
-    configTzTime(TZ_INFO, NTP_SERVER);
-    haveTime = getLocalTime(&ti, 5000);
-    fetchData();                                      // bei Fehler bleiben die Werte "--"
-  }
-
+void zeichnen() {
   Dash d = buildDash();
-  if (haveTime) { d.hour = ti.tm_hour; d.minute = ti.tm_min; d.mday = ti.tm_mday; d.mon = ti.tm_mon; d.wday = ti.tm_wday; d.year = ti.tm_year + 1900; }
-  display.setRotation(0);
-  display.setFullWindow();
   display.firstPage();
   do { drawDashboard(d); } while (display.nextPage());
-
-  display.hibernate();
-  WiFi.disconnect(true);
-  esp_sleep_enable_timer_wakeup((uint64_t)SLEEP_MIN * 60ULL * 1000000ULL);
-  esp_deep_sleep_start();
 }
 
-void loop() {}
+// Vollrefresh: Panel erst loeschen (gegen Ghosting), dann volles Bild
+void fullRefresh() {
+  display.clearScreen();
+  display.setFullWindow();
+  zeichnen();
+  geaendert = false;
+}
+
+// Schnell-Refresh: ganzer Bildschirm mit schneller Wellenform (Partial-Modus ueber die volle Flaeche)
+void fastRefresh() {
+  display.setPartialWindow(0, 0, display.width(), display.height());
+  zeichnen();
+  geaendert = false;
+}
+
+// ---------- Setup / Loop ----------
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  for (int k = 0; k < K_COUNT; k++) num[k] = NAN;
+
+  display.init(115200, true, 2, false);
+  SPI.end();                                       // Driver Board nutzt eigene SPI-Pins (wie im GxEPD2-Beispiel)
+  SPI.begin(EPD_SCK, EPD_MISO, EPD_MOSI, EPD_CS);
+  display.setRotation(0);
+
+  connectWiFi();
+  configTzTime(TZ_INFO, "0.pool.ntp.org", "1.pool.ntp.org", "pool.ntp.org");
+  setupOTA();
+
+  mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+  mqttClient.setCallback(mqttCallback);
+  mqttClient.setBufferSize(512);
+  connectMQTT();
+
+  // 3 s auf retained Werte warten, sonst stuende beim Start kurz "--" da
+  unsigned long t0 = millis();
+  while (millis() - t0 < 3000) { mqttClient.loop(); ArduinoOTA.handle(); delay(50); }
+
+  struct tm ti;
+  getLocalTime(&ti, 5000);                         // auf NTP-Zeit warten
+  fullRefresh();
+  lastRefreshMs = millis();
+  if (getLocalTime(&ti, 100)) lastFullRefreshSlot = vollrefreshSlot(ti);
+}
+
+void loop() {
+  ArduinoOTA.handle();
+  if (!mqttClient.connected()) connectMQTT();
+  mqttClient.loop();
+
+  // Vollrefresh alle 2 h ab 07:00
+  struct tm ti;
+  bool haveTime = getLocalTime(&ti, 10);
+  if (haveTime) {
+    int slot = vollrefreshSlot(ti);
+    if (slot != lastFullRefreshSlot) {
+      fullRefresh();
+      lastFullRefreshSlot = slot;
+      lastRefreshMs = millis();
+      return;
+    }
+  }
+
+  // Schnell-Refresh: Tag + Aenderung -> 2 min, sonst / nachts 5 min (Uhrzeit wird dabei mit aktualisiert)
+  unsigned long now = millis();
+  bool tagUndAenderung = haveTime && !istNachtzeit(ti) && geaendert;
+  unsigned long gapMs = (unsigned long)(tagUndAenderung ? REFRESH_AENDERUNG_MIN : REFRESH_NORMAL_MIN) * 60UL * 1000UL;
+  if (now - lastRefreshMs >= gapMs) {
+    fastRefresh();
+    lastRefreshMs = now;
+  }
+}
