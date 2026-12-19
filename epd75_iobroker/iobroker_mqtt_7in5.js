@@ -3,18 +3,18 @@
 //
 // Links: Topic, das der Sketch abonniert. Rechts: DEIN ioBroker-Datenpunkt als Quelle.
 // Nur die Quell-IDs rechts anpassen (Objekte-Tab -> ID kopieren). Leere Quelle = wird uebersprungen.
-const MQTT_INSTANZ = 'mqtt.0';     // deine MQTT-Instanz (Broker oder Client)
+const MQTT_INSTANZ = 'mqtt.1';     // MQTT-Client-Instanz, verbunden mit 192.168.2.9:1883
 
+// Audi/Reichweite wird bereits vom Skript "Audistatus - MQTT" gesendet -> hier nicht noetig
 const ZUORDNUNG = {
-  'temperatur/Aussen_min': '',      // z.B. 'daswetter.0.NextDays.Location_1.Day_1.Minimale_Temperatur_value'
-  'temperatur/Aussen_max': '',      // z.B. 'daswetter.0.NextDays.Location_1.Day_1.Maximale_Temperatur_value'
-  'heizung/Vorlauf':       '',      // Vorlauftemperatur in °C
-  'Audi/Reichweite':       '',      // z.B. 'vw-connect.0.<FIN>.status...rangeKm'
-  'Audi/Geladen':          '',      // z.B. 'go-e.0.energy.loadedEnergyKWh' (kWh der aktuellen Ladung)
-  'Audi/Status':           '',      // Text, z.B. 'go-e.0.status' oder eigener Text-Datenpunkt
-  'wetter/Regen_1h':       '',      // mm
-  'wetter/Regen_heute':    '',      // mm
-  'wetter/Regen_gestern':  '',      // mm
+  'temperatur/Aussen_min': '0_userdata.0.geosphere.vorhersage.temp_min_24h',   // GeoSphere-Vorhersage naechste 24 h
+  'temperatur/Aussen_max': '0_userdata.0.geosphere.vorhersage.temp_max_24h',
+  'heizung/Vorlauf':       'shelly.0.SHSW-1#E09988#1.ext.temperatureC1',
+  'Audi/Geladen':          'go-e.0.loaded_energy_kwh',
+  'Audi/Status':           'loxone.0.1d215b49-028a-8352-ffffc65c97652e26.textAndIcon',   // Klartext
+  'wetter/Regen_1h':       '0_userdata.0.Regen_letzte_Stunde',
+  'wetter/Regen_heute':    '0_userdata.0.Regen_heute',
+  'wetter/Regen_gestern':  '0_userdata.0.Regen_gestern',
 };
 
 function senden(topic, wert) {
