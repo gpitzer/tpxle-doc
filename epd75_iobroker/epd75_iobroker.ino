@@ -47,21 +47,21 @@ struct Topic { const char* topic; bool trig; float faktor; int dez; };   // dez 
 const Topic TOPICS[K_COUNT] = {
   /* K_TEMP_INNEN    */ {"temperatur/Innen",                        true,  1,    1},
   /* K_TEMP_AUSSEN   */ {"temperatur/Aussen",                       true,  1,    1},
-  /* K_AUSSEN_MIN    */ {"",  /* TODO z.B. "temperatur/Aussen_min" */ false, 1,   0},
-  /* K_AUSSEN_MAX    */ {"",  /* TODO z.B. "temperatur/Aussen_max" */ false, 1,   0},
-  /* K_VORLAUF       */ {"",  /* TODO z.B. "heizung/Vorlauf"       */ false, 1,   1},
+  /* K_AUSSEN_MIN    */ {"temperatur/Aussen_min",                   false, 1,    0},   // Tagesminimum
+  /* K_AUSSEN_MAX    */ {"temperatur/Aussen_max",                   false, 1,    0},   // Tagesmaximum
+  /* K_VORLAUF       */ {"heizung/Vorlauf",                         false, 1,    1},   // °C
   /* K_HAUS_AKKU     */ {"Strom/Speicher",                          true,  1,    0},   // %
   /* K_PV_W          */ {"Strom/PV_Leistung_gesamt",                false, 1,    0},   // W
   /* K_PV_KWH        */ {"Strom/PV_Erzeugung_heute",                false, 1,    1},   // kWh
   /* K_AUTO_SOC      */ {"Audi/SOC",                                true,  1,    0},   // %
   /* K_AUTO_ZIEL     */ {"Audi/targetSoc",                          true,  1,    0},   // %
   /* K_LADELEISTUNG  */ {"solaranzeige/go-e/go-e.0.energy.power",   true,  1000, -2},  // kW -> W, Vergleich auf 0,1 kW
-  /* K_AUTO_RANGE    */ {"",  /* TODO z.B. "Audi/range"            */ false, 1,   0},   // km
-  /* K_AUTO_GELADEN  */ {"",  /* TODO geladene kWh                 */ false, 1,   1},   // kWh
-  /* K_AUTO_TEXT     */ {"",  /* TODO Statustext                   */ false, 1,   0},   // Text
-  /* K_REGEN_1H      */ {"",  /* TODO z.B. "wetter/Regen_1h"       */ false, 1,   1},   // mm
-  /* K_REGEN_HEUTE   */ {"",  /* TODO                              */ false, 1,   1},
-  /* K_REGEN_GESTERN */ {"",  /* TODO                              */ false, 1,   1},
+  /* K_AUTO_RANGE    */ {"Audi/Reichweite",                         false, 1,    0},   // km
+  /* K_AUTO_GELADEN  */ {"Audi/Geladen",                            false, 1,    1},   // kWh dieser Ladung
+  /* K_AUTO_TEXT     */ {"Audi/Status",                             false, 1,    0},   // Text, z.B. "Ladung beendet, Fahrzeug verbunden"
+  /* K_REGEN_1H      */ {"wetter/Regen_1h",                         false, 1,    1},   // mm
+  /* K_REGEN_HEUTE   */ {"wetter/Regen_heute",                      false, 1,    1},   // mm
+  /* K_REGEN_GESTERN */ {"wetter/Regen_gestern",                    false, 1,    1},   // mm
 };
 inline bool isText(int k) { return k == K_AUTO_TEXT; }
 

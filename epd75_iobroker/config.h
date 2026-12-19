@@ -1,6 +1,6 @@
 #pragma once
 // ---------- WLAN ----------
-#define WIFI_SSID      "PitzerFB"
+#define WIFI_SSID      "Pitzer"
 #define WIFI_PASS      "DEIN_WLAN_PASSWORT"
 
 // ---------- MQTT (ioBroker MQTT-Broker, ohne Anmeldung) ----------
